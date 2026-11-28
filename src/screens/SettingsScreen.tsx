@@ -38,8 +38,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     try {
       await Notifications.scheduleNotificationAsync({
         content: {
-          title: 'Teste de Alerta - Jaw',
-          body: 'Como está sua mandíbula agora? Responda pelos botões abaixo:',
+          title: 'Como está sua mandíbula agora?',
+          body: 'Toque abaixo sem abrir o app: [Apertando] ou [Desencostado]',
           categoryIdentifier: JAW_CATEGORY_ID,
           sound: settings.soundEnabled,
           priority: Notifications.AndroidNotificationPriority.MAX,
@@ -48,13 +48,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
           seconds: 3,
-          channelId: 'jaw_interval_channel',
+          channelId: 'jaw_session_channel',
         },
       });
 
       Alert.alert(
         'Alerta agendado',
-        'Em 3 segundos você receberá uma notificação com os botões [Apertando] e [Desencostados].'
+        'Em 3 segundos você receberá uma notificação com os botões [Apertando] e [Desencostado]. Deslize a notificação para votar direto!'
       );
     } catch (e) {
       console.error(e);
@@ -66,12 +66,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   const confirmClear = () => {
     Alert.alert(
-      'Limpar histórico',
-      'Deseja apagar todos os registros de monitoramento salvos no aparelho?',
+      'Limpar histórico de sessões',
+      'Deseja apagar todas as sessões e votos salvos no aparelho?',
       [
         { text: 'Cancelar', style: 'cancel' },
         {
-          text: 'Apagar',
+          text: 'Apagar Tudo',
           style: 'destructive',
           onPress: () => {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
@@ -85,13 +85,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.headerBlock}>
-        <Text style={styles.title}>Preferências</Text>
+        <Text style={styles.title}>Preferências & Sistema</Text>
         <Text style={styles.subtitle}>
-          Configurações de alerta e comportamento no aparelho.
+          Configurações de alerta e teste de entrega de notificações.
         </Text>
       </View>
 
-      {/* Status da Permissão no Aparelho */}
+      {/* Status da Permissão */}
       <View style={styles.card}>
         <View style={styles.row}>
           <View style={styles.rowText}>
@@ -132,6 +132,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         )}
       </View>
 
+      {/* Som e Vibração */}
       <View style={styles.card}>
         <View style={styles.row}>
           <View style={styles.rowText}>
@@ -168,52 +169,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         </View>
       </View>
 
-      {/* Diagnóstico */}
-      {/* Status da Permissão no Aparelho */}
+      {/* Teste da Notificação */}
       <View style={styles.card}>
-        <View style={styles.row}>
-          <View style={styles.rowText}>
-            <Text style={styles.rowTitle}>Permissão no Aparelho</Text>
-            <Text style={styles.rowSub}>
-              {hasPermission
-                ? 'Notificações autorizadas pelo sistema operacional'
-                : 'Notificações bloqueadas nas configurações do celular'}
-            </Text>
-          </View>
-          <View
-            style={[
-              styles.badge,
-              hasPermission ? styles.badgeGranted : styles.badgeDenied,
-            ]}
-          >
-            <Text
-              style={[
-                styles.badgeText,
-                hasPermission ? styles.badgeTextGranted : styles.badgeTextDenied,
-              ]}
-            >
-              {hasPermission ? 'Ativo' : 'Bloqueado'}
-            </Text>
-          </View>
-        </View>
-
-        {!hasPermission && (
-          <TouchableOpacity
-            style={styles.openSettingsBtn}
-            onPress={onOpenSettings}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.openSettingsBtnText}>
-              Abrir Configurações do Celular para Ativar
-            </Text>
-          </TouchableOpacity>
-        )}
-      </View>
-
-      <View style={styles.card}>
-        <Text style={styles.cardSectionTitle}>Diagnóstico de Notificação</Text>
+        <Text style={styles.cardSectionTitle}>Teste de Voto na Notificação</Text>
         <Text style={styles.cardBody}>
-          Dispara uma notificação nativa em 3 segundos para confirmar se os botões interativos e o som estão funcionando no seu aparelho.
+          Dispara uma notificação em 3 segundos. Quando ela chegar, deslize-a para baixo ou segure-a para testar o voto direto nos botões [Apertando] e [Desencostado] sem abrir o app!
         </Text>
         <TouchableOpacity
           style={styles.testButton}
@@ -228,7 +188,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       </View>
 
       <TouchableOpacity style={styles.clearButton} onPress={confirmClear} activeOpacity={0.7}>
-        <Text style={styles.clearButtonText}>Apagar histórico de registros</Text>
+        <Text style={styles.clearButtonText}>Apagar histórico de sessões</Text>
       </TouchableOpacity>
     </ScrollView>
   );
@@ -289,6 +249,16 @@ const styles = StyleSheet.create({
   rowText: {
     flex: 1,
   },
+  rowTitle: {
+    color: theme.colors.textPrimary,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  rowSub: {
+    color: theme.colors.textSecondary,
+    fontSize: 12,
+    marginTop: 2,
+  },
   badge: {
     paddingHorizontal: 8,
     paddingVertical: 4,
@@ -321,16 +291,6 @@ const styles = StyleSheet.create({
     color: theme.colors.actionPrimaryText,
     fontSize: 13,
     fontWeight: '700',
-  },
-  rowTitle: {
-    color: theme.colors.textPrimary,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  rowSub: {
-    color: theme.colors.textSecondary,
-    fontSize: 12,
-    marginTop: 2,
   },
   divider: {
     height: 1,

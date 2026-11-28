@@ -6,12 +6,13 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
+  Alert,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { theme } from '../constants/theme';
-import { SessionState, DaySummary, JawStatus } from '../types';
+import { MonitoringSession, JawStatus } from '../types';
 
-const PRESET_OPTIONS = [
+const INTERVAL_PRESETS = [
   { label: '1 min (teste)', value: 1 },
   { label: '5 min', value: 5 },
   { label: '15 min', value: 15 },
@@ -20,40 +21,50 @@ const PRESET_OPTIONS = [
   { label: '60 min', value: 60 },
 ];
 
+const DURATION_PRESETS: { label: string; value: number | null }[] = [
+  { label: 'Livre (até pausar)', value: null },
+  { label: '1 hora', value: 1 },
+  { label: '2 horas', value: 2 },
+  { label: '4 horas', value: 4 },
+];
+
 interface HomeScreenProps {
-  session: SessionState;
-  todaySummary: DaySummary;
+  activeSession: MonitoringSession | null;
+  nextNotificationAt: number | null;
   hasPermission: boolean;
   onOpenSettings: () => void;
-  onStartSession: (intervalMinutes: number) => void;
-  onStopSession: () => void;
+  onStartSession: (intervalMinutes: number, plannedHours: number | null) => void;
+  onFinishSession: () => void;
   onRecordStatus: (status: JawStatus) => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
-  session,
-  todaySummary,
+  activeSession,
+  nextNotificationAt,
   hasPermission,
   onOpenSettings,
   onStartSession,
-  onStopSession,
+  onFinishSession,
   onRecordStatus,
 }) => {
-  const [selectedInterval, setSelectedInterval] = useState(session.intervalMinutes || 30);
+  const [selectedInterval, setSelectedInterval] = useState(
+    activeSession?.intervalMinutes || 30
+  );
+  const [selectedDuration, setSelectedDuration] = useState<number | null>(null);
   const [customInput, setCustomInput] = useState('');
   const [isCustomMode, setIsCustomMode] = useState(false);
-  const [justRecorded, setJustRecorded] = useState(false);
   const [secondsRemaining, setSecondsRemaining] = useState<number | null>(null);
+  const [justRecorded, setJustRecorded] = useState(false);
 
-  // Contador de tempo até a próxima notificação
+  // Timer regressivo até a próxima notificação
   useEffect(() => {
-    if (!session.isActive || !session.nextNotificationAt) {
+    if (!activeSession || !nextNotificationAt) {
       setSecondsRemaining(null);
       return;
     }
 
     const updateTimer = () => {
-      const diffMs = session.nextNotificationAt! - Date.now();
+      const diffMs = nextNotificationAt - Date.now();
       const secs = Math.max(0, Math.floor(diffMs / 1000));
       setSecondsRemaining(secs);
     };
@@ -61,9 +72,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     updateTimer();
     const interval = setInterval(updateTimer, 1000);
     return () => clearInterval(interval);
-  }, [session.isActive, session.nextNotificationAt]);
+  }, [activeSession, nextNotificationAt]);
 
-  const handleRecord = (status: JawStatus) => {
+  const handleApplyCustom = () => {
+    const val = parseInt(customInput, 10);
+    if (!isNaN(val) && val > 0) {
+      setSelectedInterval(val);
+      Haptics.selectionAsync();
+    }
+  };
+
+  const handleVote = (status: JawStatus) => {
     Haptics.impactAsync(
       status === 'clenching'
         ? Haptics.ImpactFeedbackStyle.Medium
@@ -71,61 +90,70 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     );
     onRecordStatus(status);
     setJustRecorded(true);
-    setTimeout(() => setJustRecorded(false), 30000);
+    setTimeout(() => setJustRecorded(false), 20000);
   };
 
-  const handleApplyCustom = () => {
-    const parsed = parseInt(customInput, 10);
-    if (!isNaN(parsed) && parsed > 0) {
-      setSelectedInterval(parsed);
-      Haptics.selectionAsync();
-    }
+  const confirmFinish = () => {
+    Alert.alert(
+      'Encerrar Sessão',
+      'Deseja finalizar esta sessão de monitoramento? Os resultados serão salvos no seu histórico.',
+      [
+        { text: 'Continuar Monitorando', style: 'cancel' },
+        {
+          text: 'Finalizar',
+          style: 'default',
+          onPress: () => {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            onFinishSession();
+          },
+        },
+      ]
+    );
   };
 
   const formatCountdown = (totalSecs: number) => {
     const mins = Math.floor(totalSecs / 60);
     const secs = totalSecs % 60;
-    if (mins === 0) {
-      return `${secs}s`;
-    }
+    if (mins === 0) return `${secs}s`;
     return `${mins}m ${String(secs).padStart(2, '0')}s`;
   };
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Aviso de Permissão Negada */}
+      {/* Alerta se as permissões estiverem negadas */}
       {!hasPermission && (
-        <View style={styles.permissionAlertCard}>
-          <Text style={styles.permissionAlertTitle}>Notificações desativadas</Text>
-          <Text style={styles.permissionAlertDesc}>
-            Você cancelou a permissão no aparelho. Para receber os lembretes no horário certo, ative as notificações nas configurações do seu celular.
+        <View style={styles.permissionCard}>
+          <Text style={styles.permissionTitle}>Notificações desativadas</Text>
+          <Text style={styles.permissionDesc}>
+            Para votar direto pelo aviso sem abrir o app, ative as notificações nas configurações do aparelho.
           </Text>
           <TouchableOpacity
-            style={styles.permissionAlertBtn}
+            style={styles.permissionBtn}
             onPress={onOpenSettings}
             activeOpacity={0.8}
           >
-            <Text style={styles.permissionAlertBtnText}>Ativar nas Configurações</Text>
+            <Text style={styles.permissionBtnText}>Ativar nas Configurações</Text>
           </TouchableOpacity>
         </View>
       )}
 
-      {!session.isActive ? (
-        /* ESTADO 1: CONFIGURAÇÃO DE TEMPO */
+      {!activeSession ? (
+        /* FLUXO: CONFIGURAR NOVA SESSÃO */
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Intervalo de Notificação</Text>
+          <Text style={styles.cardTitle}>Nova Sessão de Acompanhamento</Text>
           <Text style={styles.cardSubtitle}>
-            Defina de quanto em quanto tempo o Jaw deve lembrá-lo de checar a mandíbula.
+            Cada sessão tem seu próprio placar zerado para você testar ou acompanhar períodos específicos.
           </Text>
 
-          {/* Presets Rápidos */}
+          {/* 1. Intervalo */}
+          <Text style={styles.sectionLabel}>1. Frequência das Notificações</Text>
           <View style={styles.presetsGrid}>
-            {PRESET_OPTIONS.map((opt) => {
+            {INTERVAL_PRESETS.map((opt) => {
               const isSelected = !isCustomMode && selectedInterval === opt.value;
               return (
                 <TouchableOpacity
                   key={opt.value}
-                  style={[styles.presetButton, isSelected && styles.presetButtonSelected]}
+                  style={[styles.presetBtn, isSelected && styles.presetBtnSelected]}
                   onPress={() => {
                     Haptics.selectionAsync();
                     setIsCustomMode(false);
@@ -141,8 +169,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             })}
           </View>
 
-          {/* Opção de Tempo Personalizado */}
-          <View style={styles.customContainer}>
+          {/* Tempo Personalizado */}
+          <View style={styles.customRow}>
             <TouchableOpacity
               style={[styles.customToggle, isCustomMode && styles.customToggleActive]}
               onPress={() => {
@@ -152,158 +180,200 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               activeOpacity={0.7}
             >
               <Text style={[styles.customToggleText, isCustomMode && styles.customToggleTextActive]}>
-                Tempo Personalizado
+                Outro intervalo
               </Text>
             </TouchableOpacity>
 
             {isCustomMode && (
-              <View style={styles.customInputRow}>
+              <View style={styles.customInputGroup}>
                 <TextInput
-                  style={styles.customTextInput}
-                  placeholder="Ex: 2, 7, 20..."
+                  style={styles.customInput}
+                  placeholder="Ex: 2, 8, 20"
                   placeholderTextColor={theme.colors.textMuted}
                   keyboardType="numeric"
                   value={customInput}
                   onChangeText={setCustomInput}
                 />
-                <Text style={styles.customInputUnit}>minutos</Text>
+                <Text style={styles.unitText}>min</Text>
                 <TouchableOpacity
-                  style={styles.customApplyBtn}
+                  style={styles.applyBtn}
                   onPress={handleApplyCustom}
                   activeOpacity={0.8}
                 >
-                  <Text style={styles.customApplyBtnText}>Definir</Text>
+                  <Text style={styles.applyBtnText}>OK</Text>
                 </TouchableOpacity>
               </View>
             )}
           </View>
 
+          <View style={styles.divider} />
+
+          {/* 2. Duração do Período */}
+          <Text style={styles.sectionLabel}>2. Período da Sessão</Text>
+          <View style={styles.durationRow}>
+            {DURATIONURATION_OPTIONS(DURATION_PRESETS, selectedDuration, setSelectedDuration)}
+          </View>
+
+          {/* Dica da Notificação */}
+          <View style={styles.hintBox}>
+            <Text style={styles.hintTitle}>Dica de Uso Prático</Text>
+            <Text style={styles.hintText}>
+              Quando o alarme tocar, basta deslizar ou tocar na notificação para responder diretamente nos botões [Apertando] ou [Desencostado], sem precisar desbloquear ou abrir o app.
+            </Text>
+          </View>
+
           {/* Botão de Iniciar */}
           <TouchableOpacity
-            style={styles.startButton}
+            style={styles.startBtn}
             onPress={() => {
               Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-              onStartSession(selectedInterval);
+              onStartSession(selectedInterval, selectedDuration);
             }}
             activeOpacity={0.8}
           >
-            <Text style={styles.startButtonText}>
-              Iniciar Monitoramento ({selectedInterval} {selectedInterval === 1 ? 'minuto' : 'minutos'})
+            <Text style={styles.startBtnText}>
+              Começar Sessão ({selectedInterval} {selectedInterval === 1 ? 'minuto' : 'minutos'})
             </Text>
           </TouchableOpacity>
         </View>
       ) : (
-        /* ESTADO 2: SESSÃO ATIVA */
+        /* FLUXO: SESSÃO ATIVA EM ANDAMENTO */
         <View style={styles.card}>
           <View style={styles.activeHeader}>
-            <Text style={styles.activeTag}>MONITORAMENTO ATIVO</Text>
-            <Text style={styles.activeInterval}>A cada {session.intervalMinutes} min</Text>
+            <View>
+              <Text style={styles.activeTag}>SESSÃO ATIVA</Text>
+              <Text style={styles.activeDetails}>
+                Notificações a cada {activeSession.intervalMinutes} min
+                {activeSession.plannedHours ? ` • Duração: ${activeSession.plannedHours}h` : ''}
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              style={styles.finishHeaderBtn}
+              onPress={confirmFinish}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.finishHeaderBtnText}>Encerrar</Text>
+            </TouchableOpacity>
           </View>
 
-          <View style={styles.timerDisplay}>
-            <Text style={styles.timerNumber}>
+          {/* Cronômetro */}
+          <View style={styles.timerContainer}>
+            <Text style={styles.timerValue}>
               {secondsRemaining !== null ? formatCountdown(secondsRemaining) : '--'}
             </Text>
-            <Text style={styles.timerLabel}>para a próxima notificação</Text>
+            <Text style={styles.timerSub}>até o próximo alerta de notificação</Text>
           </View>
 
-          {/* Área de Resposta / Anti-Spam */}
-          <View style={styles.actionSection}>
-            {justRecorded || (session.lastLogAt && Date.now() - session.lastLogAt < 30000) ? (
-              <View style={styles.feedbackBox}>
-                <Text style={styles.feedbackTitle}>Resposta registrada</Text>
-                <Text style={styles.feedbackSub}>
-                  Mantenha a mandíbula relaxada. O próximo alerta chegará no tempo programado.
+          {/* Placar Exclusivo desta Sessão */}
+          <View style={styles.sessionScoreCard}>
+            <View style={styles.scoreTopRow}>
+              <Text style={styles.scoreTitle}>Resultado Desta Sessão</Text>
+              <Text style={styles.scoreTotal}>
+                {activeSession.totalChecks} {activeSession.totalChecks === 1 ? 'verificação' : 'verificações'}
+              </Text>
+            </View>
+
+            {activeSession.totalChecks > 0 ? (
+              <View style={styles.scoreBarBlock}>
+                <View style={styles.barTrack}>
+                  <View
+                    style={[
+                      styles.barFill,
+                      { width: `${activeSession.relaxedPercentage}%` },
+                    ]}
+                  />
+                </View>
+                <View style={styles.barLabels}>
+                  <Text style={styles.labelRelaxed}>
+                    {activeSession.relaxedPercentage}% desencostados ({activeSession.relaxedCount})
+                  </Text>
+                  <Text style={styles.labelClenching}>
+                    {activeSession.clenchingPercentage}% apertando ({activeSession.clenchingCount})
+                  </Text>
+                </View>
+              </View>
+            ) : (
+              <Text style={styles.scoreEmpty}>
+                Nenhum voto nesta sessão ainda. Vote direto pela notificação quando ela chegar ou pelos botões abaixo.
+              </Text>
+            )}
+          </View>
+
+          {/* Voto Manual no App */}
+          <View style={styles.manualVoteSection}>
+            {justRecorded ? (
+              <View style={styles.justRecordedBox}>
+                <Text style={styles.justRecordedTitle}>Voto registrado nesta sessão!</Text>
+                <Text style={styles.justRecordedSub}>
+                  Mantenha a postura correta. O próximo lembrete chegará no tempo programado.
                 </Text>
               </View>
             ) : (
-              <View style={styles.responseButtonsContainer}>
-                <Text style={styles.responsePrompt}>
-                  Como estão seus dentes neste momento?
+              <View style={styles.manualButtonsContainer}>
+                <Text style={styles.manualPrompt}>
+                  Como está sua mordida agora?
                 </Text>
-
                 <View style={styles.buttonsRow}>
                   <TouchableOpacity
-                    style={[styles.answerButton, styles.answerButtonClenching]}
-                    onPress={() => handleRecord('clenching')}
+                    style={[styles.voteButton, styles.voteButtonClenching]}
+                    onPress={() => handleVote('clenching')}
                     activeOpacity={0.7}
                   >
-                    <Text style={styles.answerTextClenching}>Apertando</Text>
-                    <Text style={styles.answerSubText}>Dentes encostados</Text>
+                    <Text style={styles.voteTextClenching}>Apertando</Text>
+                    <Text style={styles.voteSubText}>Dentes em contato</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
-                    style={[styles.answerButton, styles.answerButtonRelaxed]}
-                    onPress={() => handleRecord('relaxed')}
+                    style={[styles.voteButton, styles.voteButtonRelaxed]}
+                    onPress={() => handleVote('relaxed')}
                     activeOpacity={0.7}
                   >
-                    <Text style={styles.answerTextRelaxed}>Desencostados</Text>
-                    <Text style={styles.answerSubText}>Espaço livre</Text>
+                    <Text style={styles.voteTextRelaxed}>Desencostados</Text>
+                    <Text style={styles.voteSubText}>Espaço livre</Text>
                   </TouchableOpacity>
                 </View>
               </View>
             )}
           </View>
-
-          {/* Botão de Pausar */}
-          <TouchableOpacity
-            style={styles.pauseButton}
-            onPress={() => {
-              Haptics.selectionAsync();
-              onStopSession();
-            }}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.pauseButtonText}>Pausar Sessão</Text>
-          </TouchableOpacity>
         </View>
       )}
 
-      {/* Resumo de Hoje */}
-      <View style={styles.card}>
-        <View style={styles.summaryTop}>
-          <Text style={styles.summaryTitle}>Resumo do Dia</Text>
-          <Text style={styles.summaryCount}>
-            {todaySummary.total} {todaySummary.total === 1 ? 'verificação' : 'verificações'}
-          </Text>
-        </View>
-
-        {todaySummary.total > 0 ? (
-          <View style={styles.barBlock}>
-            <View style={styles.barTrack}>
-              <View
-                style={[
-                  styles.barFill,
-                  { width: `${todaySummary.relaxedPercentage}%` },
-                ]}
-              />
-            </View>
-            <View style={styles.barLabelsRow}>
-              <Text style={styles.barLabelRelaxed}>
-                {todaySummary.relaxedPercentage}% desencostados ({todaySummary.relaxedCount})
-              </Text>
-              <Text style={styles.barLabelClenching}>
-                {todaySummary.clenchingPercentage}% apertando ({todaySummary.clenchingCount})
-              </Text>
-            </View>
-          </View>
-        ) : (
-          <Text style={styles.emptyText}>
-            Nenhuma resposta hoje. Inicie o monitoramento para começar.
-          </Text>
-        )}
-      </View>
-
-      {/* Lembrete Postural Discreto */}
-      <View style={styles.postureContainer}>
-        <Text style={styles.postureTitle}>Posição de Repouso</Text>
-        <Text style={styles.postureText}>
-          Dentes nunca devem se tocar fora da mastigação. Mantenha 2 a 4 milímetros de espaço livre, lábios selados sem força e a ponta da língua relaxada no céu da boca.
+      {/* Lembrete da Posição */}
+      <View style={styles.postureCard}>
+        <Text style={styles.postureTitle}>Posição Fisiológica de Repouso</Text>
+        <Text style={styles.postureDesc}>
+          Dentes afastados por 2 a 4 milímetros, lábios selados sem força e língua tocando suavemente o céu da boca atrás dos dentes da frente.
         </Text>
       </View>
     </ScrollView>
   );
 };
+
+function DURATIONURATION_OPTIONS(
+  presets: { label: string; value: number | null }[],
+  selected: number | null,
+  onSelect: (val: number | null) => void
+) {
+  return presets.map((p) => {
+    const isSelected = selected === p.value;
+    return (
+      <TouchableOpacity
+        key={p.label}
+        style={[styles.durationBtn, isSelected && styles.durationBtnSelected]}
+        onPress={() => {
+          Haptics.selectionAsync();
+          onSelect(p.value);
+        }}
+        activeOpacity={0.7}
+      >
+        <Text style={[styles.durationText, isSelected && styles.durationTextSelected]}>
+          {p.label}
+        </Text>
+      </TouchableOpacity>
+    );
+  });
+}
 
 const styles = StyleSheet.create({
   container: {
@@ -315,32 +385,32 @@ const styles = StyleSheet.create({
     paddingBottom: theme.spacing.xxl,
     gap: theme.spacing.lg,
   },
-  permissionAlertCard: {
+  permissionCard: {
     backgroundColor: '#FFF7ED',
     borderWidth: 1,
     borderColor: '#FED7AA',
     borderRadius: theme.borderRadius.md,
     padding: theme.spacing.md,
-    gap: theme.spacing.sm,
+    gap: theme.spacing.xs,
   },
-  permissionAlertTitle: {
+  permissionTitle: {
     color: '#C2410C',
     fontSize: 14,
     fontWeight: '700',
   },
-  permissionAlertDesc: {
+  permissionDesc: {
     color: '#9A3412',
     fontSize: 12,
     lineHeight: 18,
   },
-  permissionAlertBtn: {
+  permissionBtn: {
     backgroundColor: '#EA580C',
     paddingVertical: 10,
     borderRadius: theme.borderRadius.sm,
     alignItems: 'center',
-    marginTop: 2,
+    marginTop: 4,
   },
-  permissionAlertBtnText: {
+  permissionBtnText: {
     color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '700',
@@ -366,13 +436,18 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginTop: -4,
   },
+  sectionLabel: {
+    color: theme.colors.textPrimary,
+    fontSize: 13,
+    fontWeight: '700',
+    marginTop: theme.spacing.xs,
+  },
   presetsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: theme.spacing.sm,
-    marginTop: theme.spacing.xs,
   },
-  presetButton: {
+  presetBtn: {
     flexBasis: '48%',
     backgroundColor: theme.colors.surfaceSubtle,
     borderWidth: 1,
@@ -381,7 +456,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderRadius: theme.borderRadius.sm,
   },
-  presetButtonSelected: {
+  presetBtnSelected: {
     backgroundColor: theme.colors.actionPrimary,
     borderColor: theme.colors.actionPrimary,
   },
@@ -394,14 +469,14 @@ const styles = StyleSheet.create({
     color: theme.colors.actionPrimaryText,
     fontWeight: '700',
   },
-  customContainer: {
+  customRow: {
     gap: theme.spacing.sm,
   },
   customToggle: {
     backgroundColor: theme.colors.surfaceSubtle,
     borderWidth: 1,
     borderColor: theme.colors.surfaceBorder,
-    paddingVertical: 10,
+    paddingVertical: 8,
     alignItems: 'center',
     borderRadius: theme.borderRadius.sm,
   },
@@ -410,53 +485,101 @@ const styles = StyleSheet.create({
   },
   customToggleText: {
     color: theme.colors.textSecondary,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
   },
   customToggleTextActive: {
     color: theme.colors.textPrimary,
   },
-  customInputRow: {
+  customInputGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.sm,
   },
-  customTextInput: {
+  customInput: {
     flex: 1,
     backgroundColor: theme.colors.surface,
     borderWidth: 1,
     borderColor: theme.colors.surfaceBorder,
     borderRadius: theme.borderRadius.sm,
     paddingHorizontal: theme.spacing.md,
-    paddingVertical: 10,
-    fontSize: 14,
+    paddingVertical: 8,
+    fontSize: 13,
     color: theme.colors.textPrimary,
   },
-  customInputUnit: {
+  unitText: {
     color: theme.colors.textSecondary,
     fontSize: 13,
   },
-  customApplyBtn: {
+  applyBtn: {
     backgroundColor: theme.colors.surfaceSubtle,
     borderWidth: 1,
     borderColor: theme.colors.surfaceBorder,
     paddingHorizontal: theme.spacing.md,
-    paddingVertical: 10,
+    paddingVertical: 8,
     borderRadius: theme.borderRadius.sm,
   },
-  customApplyBtnText: {
+  applyBtnText: {
     color: theme.colors.textPrimary,
     fontSize: 13,
     fontWeight: '600',
   },
-  startButton: {
+  divider: {
+    height: 1,
+    backgroundColor: theme.colors.surfaceBorder,
+    marginVertical: theme.spacing.xs,
+  },
+  durationRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: theme.spacing.sm,
+  },
+  durationBtn: {
+    flexBasis: '48%',
+    backgroundColor: theme.colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: theme.colors.surfaceBorder,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderRadius: theme.borderRadius.sm,
+  },
+  durationBtnSelected: {
+    backgroundColor: theme.colors.actionPrimary,
+    borderColor: theme.colors.actionPrimary,
+  },
+  durationText: {
+    color: theme.colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  durationTextSelected: {
+    color: theme.colors.actionPrimaryText,
+    fontWeight: '700',
+  },
+  hintBox: {
+    backgroundColor: theme.colors.surfaceSubtle,
+    padding: theme.spacing.md,
+    borderRadius: theme.borderRadius.sm,
+    gap: 4,
+  },
+  hintTitle: {
+    color: theme.colors.textPrimary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  hintText: {
+    color: theme.colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  startBtn: {
     backgroundColor: theme.colors.actionPrimary,
     paddingVertical: 15,
     borderRadius: theme.borderRadius.sm,
     alignItems: 'center',
     marginTop: theme.spacing.xs,
   },
-  startButtonText: {
+  startBtnText: {
     color: theme.colors.actionPrimaryText,
     fontSize: 14,
     fontWeight: '700',
@@ -472,118 +595,61 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.6,
   },
-  activeInterval: {
+  activeDetails: {
     color: theme.colors.textMuted,
     fontSize: 12,
+    marginTop: 2,
   },
-  timerDisplay: {
+  finishHeaderBtn: {
+    backgroundColor: theme.colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: theme.colors.surfaceBorder,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: theme.borderRadius.xs,
+  },
+  finishHeaderBtnText: {
+    color: theme.colors.danger,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  timerContainer: {
     alignItems: 'center',
     paddingVertical: theme.spacing.md,
   },
-  timerNumber: {
+  timerValue: {
     color: theme.colors.textPrimary,
     fontSize: 36,
     fontWeight: '800',
     letterSpacing: -1,
   },
-  timerLabel: {
+  timerSub: {
     color: theme.colors.textMuted,
     fontSize: 13,
     marginTop: 2,
   },
-  actionSection: {
-    gap: theme.spacing.sm,
-  },
-  responsePrompt: {
-    color: theme.colors.textPrimary,
-    fontSize: 14,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-  responseButtonsContainer: {
-    gap: theme.spacing.sm,
-  },
-  buttonsRow: {
-    flexDirection: 'row',
-    gap: theme.spacing.md,
-  },
-  answerButton: {
-    flex: 1,
-    paddingVertical: 14,
-    borderRadius: theme.borderRadius.sm,
-    borderWidth: 1,
-    alignItems: 'center',
-  },
-  answerButtonClenching: {
-    backgroundColor: theme.colors.clenchingSurface,
-    borderColor: theme.colors.clenchingBorder,
-  },
-  answerButtonRelaxed: {
-    backgroundColor: theme.colors.relaxedSurface,
-    borderColor: theme.colors.relaxedBorder,
-  },
-  answerTextClenching: {
-    color: theme.colors.clenching,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  answerTextRelaxed: {
-    color: theme.colors.relaxed,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  answerSubText: {
-    color: theme.colors.textMuted,
-    fontSize: 11,
-    marginTop: 2,
-  },
-  feedbackBox: {
-    backgroundColor: theme.colors.relaxedSurface,
-    borderWidth: 1,
-    borderColor: theme.colors.relaxedBorder,
-    padding: theme.spacing.md,
-    borderRadius: theme.borderRadius.sm,
-  },
-  feedbackTitle: {
-    color: theme.colors.relaxed,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  feedbackSub: {
-    color: theme.colors.textSecondary,
-    fontSize: 12,
-    lineHeight: 18,
-    marginTop: 2,
-  },
-  pauseButton: {
+  sessionScoreCard: {
     backgroundColor: theme.colors.surfaceSubtle,
-    borderWidth: 1,
-    borderColor: theme.colors.surfaceBorder,
-    paddingVertical: 12,
     borderRadius: theme.borderRadius.sm,
-    alignItems: 'center',
+    padding: theme.spacing.md,
+    gap: theme.spacing.sm,
   },
-  pauseButtonText: {
-    color: theme.colors.textSecondary,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  summaryTop: {
+  scoreTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  summaryTitle: {
+  scoreTitle: {
     color: theme.colors.textPrimary,
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
   },
-  summaryCount: {
+  scoreTotal: {
     color: theme.colors.textMuted,
     fontSize: 12,
   },
-  barBlock: {
-    gap: theme.spacing.sm,
+  scoreBarBlock: {
+    gap: theme.spacing.xs,
   },
   barTrack: {
     height: 6,
@@ -595,25 +661,90 @@ const styles = StyleSheet.create({
     height: '100%',
     backgroundColor: theme.colors.relaxed,
   },
-  barLabelsRow: {
+  barLabels: {
     flexDirection: 'row',
     justifyContent: 'space-between',
   },
-  barLabelRelaxed: {
+  labelRelaxed: {
     color: theme.colors.relaxed,
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
   },
-  barLabelClenching: {
+  labelClenching: {
     color: theme.colors.clenching,
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
   },
-  emptyText: {
+  scoreEmpty: {
     color: theme.colors.textMuted,
     fontSize: 12,
+    lineHeight: 18,
   },
-  postureContainer: {
+  manualVoteSection: {
+    gap: theme.spacing.sm,
+  },
+  manualPrompt: {
+    color: theme.colors.textPrimary,
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  manualButtonsContainer: {
+    gap: theme.spacing.sm,
+  },
+  buttonsRow: {
+    flexDirection: 'row',
+    gap: theme.spacing.md,
+  },
+  voteButton: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: theme.borderRadius.sm,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  voteButtonClenching: {
+    backgroundColor: theme.colors.clenchingSurface,
+    borderColor: theme.colors.clenchingBorder,
+  },
+  voteButtonRelaxed: {
+    backgroundColor: theme.colors.relaxedSurface,
+    borderColor: theme.colors.relaxedBorder,
+  },
+  voteTextClenching: {
+    color: theme.colors.clenching,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  voteTextRelaxed: {
+    color: theme.colors.relaxed,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  voteSubText: {
+    color: theme.colors.textMuted,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  justRecordedBox: {
+    backgroundColor: theme.colors.relaxedSurface,
+    borderWidth: 1,
+    borderColor: theme.colors.relaxedBorder,
+    padding: theme.spacing.md,
+    borderRadius: theme.borderRadius.sm,
+  },
+  justRecordedTitle: {
+    color: theme.colors.relaxed,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  justRecordedSub: {
+    color: theme.colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 2,
+  },
+  postureCard: {
     backgroundColor: theme.colors.surfaceSubtle,
     borderRadius: theme.borderRadius.sm,
     padding: theme.spacing.md,
@@ -626,7 +757,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  postureText: {
+  postureDesc: {
     color: theme.colors.textSecondary,
     fontSize: 12,
     lineHeight: 18,

@@ -3,28 +3,27 @@ import { StyleSheet, SafeAreaView, View, Platform, StatusBar as RNStatusBar, App
 import { StatusBar } from 'expo-status-bar';
 
 import { theme } from './src/constants/theme';
-import { UserSettings, SessionState, DaySummary, JawStatus } from './src/types';
+import { UserSettings, MonitoringSession, DaySummary, JawStatus } from './src/types';
 import {
   getSettings,
   saveSettings,
-  getSessionState,
-  saveLog,
-  getTodayLogs,
-  getRecentSummaries,
-  calculateDaySummary,
-  clearAllLogs,
+  getActiveSession,
+  startNewSession,
+  recordVoteInActiveSession,
+  finishActiveSession,
+  getAllFinishedSessions,
+  clearAllData,
+  getDaySummary,
   DEFAULT_SETTINGS,
-  DEFAULT_SESSION,
   formatDateKey,
 } from './src/services/storage';
 import {
   configureNotificationsAsync,
   checkNotificationPermissionAsync,
   openDeviceSettingsAsync,
+  scheduleNextSessionNotification,
+  cancelAllSessionNotifications,
   registerNotificationResponseListener,
-  startMonitoringSession,
-  stopMonitoringSession,
-  scheduleNextCycle,
 } from './src/services/notifications';
 
 import { Header, TabType } from './src/components/Header';
@@ -36,7 +35,9 @@ export default function App() {
   const [currentTab, setCurrentTab] = useState<TabType>('home');
   const [hasPermission, setHasPermission] = useState<boolean>(true);
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
-  const [session, setSession] = useState<SessionState>(DEFAULT_SESSION);
+  const [activeSession, setActiveSession] = useState<MonitoringSession | null>(null);
+  const [finishedSessions, setFinishedSessions] = useState<MonitoringSession[]>([]);
+  const [nextNotificationAt, setNextNotificationAt] = useState<number | null>(null);
   const [todaySummary, setTodaySummary] = useState<DaySummary>({
     date: formatDateKey(),
     total: 0,
@@ -46,19 +47,18 @@ export default function App() {
     clenchingPercentage: 0,
     peakHour: null,
   });
-  const [recentSummaries, setRecentSummaries] = useState<DaySummary[]>([]);
 
   const refreshData = useCallback(async () => {
     try {
-      const logs = await getTodayLogs();
-      const currentSettings = await getSettings();
-      const currentSession = await getSessionState();
-      const summaries = await getRecentSummaries(7);
+      const currentActive = await getActiveSession();
+      const finished = await getAllFinishedSessions();
+      const summary = await getDaySummary();
+      const loadedSettings = await getSettings();
 
-      setSettings(currentSettings);
-      setSession(currentSession);
-      setTodaySummary(calculateDaySummary(logs, formatDateKey()));
-      setRecentSummaries(summaries);
+      setActiveSession(currentActive);
+      setFinishedSessions(finished);
+      setTodaySummary(summary);
+      setSettings(loadedSettings);
     } catch (err) {
       console.error('Erro ao sincronizar dados locais:', err);
     }
@@ -79,14 +79,13 @@ export default function App() {
       await refreshData();
 
       const currentSettings = await getSettings();
-      subscription = registerNotificationResponseListener(() => {
+      subscription = registerNotificationResponseListener((_status, _session) => {
         refreshData();
       }, currentSettings);
     }
 
     init();
 
-    // Re-verifica as permissões quando o usuário volta das configurações do celular
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         checkPermission();
@@ -100,27 +99,35 @@ export default function App() {
     };
   }, [refreshData]);
 
-  const handleStartSession = async (intervalMinutes: number) => {
-    const updatedSettings = { ...settings, intervalMinutes };
-    setSettings(updatedSettings);
-    await saveSettings(updatedSettings);
+  // Inicia uma NOVA sessão isolada com placar zerado
+  const handleStartSession = async (intervalMinutes: number, plannedHours: number | null) => {
+    const newSession = await startNewSession(intervalMinutes, plannedHours);
+    setActiveSession(newSession);
 
-    const newSession = await startMonitoringSession(intervalMinutes, updatedSettings);
-    setSession(newSession);
+    const nextTime = await scheduleNextSessionNotification(intervalMinutes, settings);
+    setNextNotificationAt(nextTime);
+
     await refreshData();
   };
 
-  const handleStopSession = async () => {
-    const stopped = await stopMonitoringSession();
-    setSession(stopped);
+  // Encerra a sessão ativa e salva no histórico
+  const handleFinishSession = async () => {
+    await cancelAllSessionNotifications();
+    setNextNotificationAt(null);
+    await finishActiveSession();
     await refreshData();
   };
 
+  // Voto efetuado na tela do app
   const handleRecordStatus = async (status: JawStatus) => {
-    const result = await saveLog(status, 'app_manual');
-    if (result.success && session.isActive) {
-      await scheduleNextCycle(settings);
+    await recordVoteInActiveSession(status, 'app_manual');
+
+    // Se estiver em sessão ativa, agenda a próxima notificação do ciclo
+    if (activeSession) {
+      const nextTime = await scheduleNextSessionNotification(activeSession.intervalMinutes, settings);
+      setNextNotificationAt(nextTime);
     }
+
     await refreshData();
   };
 
@@ -130,7 +137,10 @@ export default function App() {
   };
 
   const handleClearData = async () => {
-    await clearAllLogs();
+    await cancelAllSessionNotifications();
+    setActiveSession(null);
+    setNextNotificationAt(null);
+    await clearAllData();
     await refreshData();
   };
 
@@ -141,26 +151,26 @@ export default function App() {
         <Header
           currentTab={currentTab}
           onSelectTab={setCurrentTab}
-          isActive={session.isActive}
-          intervalMinutes={session.intervalMinutes}
+          isActive={activeSession !== null}
+          intervalMinutes={activeSession ? activeSession.intervalMinutes : settings.defaultIntervalMinutes}
         />
 
         {currentTab === 'home' && (
           <HomeScreen
-            session={session}
-            todaySummary={todaySummary}
+            activeSession={activeSession}
+            nextNotificationAt={nextNotificationAt}
             hasPermission={hasPermission}
             onOpenSettings={openDeviceSettingsAsync}
             onStartSession={handleStartSession}
-            onStopSession={handleStopSession}
+            onFinishSession={handleFinishSession}
             onRecordStatus={handleRecordStatus}
           />
         )}
 
         {currentTab === 'report' && (
           <ReportScreen
+            finishedSessions={finishedSessions}
             todaySummary={todaySummary}
-            recentSummaries={recentSummaries}
           />
         )}
 

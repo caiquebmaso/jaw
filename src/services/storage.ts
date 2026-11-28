@@ -1,23 +1,23 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { JawLog, UserSettings, SessionState, DaySummary, JawStatus, LogSource } from '../types';
+import {
+  JawLog,
+  MonitoringSession,
+  UserSettings,
+  ActiveSessionState,
+  JawStatus,
+  LogSource,
+  DaySummary,
+} from '../types';
 
-const STORAGE_KEY_LOGS = '@jaw_logs_v2';
-const STORAGE_KEY_SETTINGS = '@jaw_settings_v2';
-const STORAGE_KEY_SESSION = '@jaw_session_v2';
+const STORAGE_KEY_SESSIONS = '@jaw_sessions_v3';
+const STORAGE_KEY_ACTIVE_SESSION = '@jaw_active_session_v3';
+const STORAGE_KEY_LOGS = '@jaw_logs_v3';
+const STORAGE_KEY_SETTINGS = '@jaw_settings_v3';
 
 export const DEFAULT_SETTINGS: UserSettings = {
-  intervalMinutes: 30, // 30 minutos por padrão
+  defaultIntervalMinutes: 30,
   soundEnabled: true,
   vibrationEnabled: true,
-};
-
-export const DEFAULT_SESSION: SessionState = {
-  isActive: false,
-  startedAt: null,
-  nextNotificationAt: null,
-  lastLogAt: null,
-  lastLogStatus: null,
-  intervalMinutes: 30,
 };
 
 export function formatDateKey(date: Date = new Date()): string {
@@ -51,60 +51,61 @@ export async function saveSettings(settings: UserSettings): Promise<void> {
   }
 }
 
-export async function getSessionState(): Promise<SessionState> {
+/**
+ * Retorna a sessão ativa no momento (ou null se não houver nenhuma em andamento)
+ */
+export async function getActiveSession(): Promise<MonitoringSession | null> {
   try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY_SESSION);
-    if (!raw) return DEFAULT_SESSION;
-    return { ...DEFAULT_SESSION, ...JSON.parse(raw) };
+    const raw = await AsyncStorage.getItem(STORAGE_KEY_ACTIVE_SESSION);
+    if (!raw) return null;
+    return JSON.parse(raw) as MonitoringSession;
   } catch {
-    return DEFAULT_SESSION;
+    return null;
   }
-}
-
-export async function saveSessionState(state: SessionState): Promise<void> {
-  try {
-    await AsyncStorage.setItem(STORAGE_KEY_SESSION, JSON.stringify(state));
-  } catch (error) {
-    console.error('Erro ao salvar estado da sessão:', error);
-  }
-}
-
-export async function getAllLogs(): Promise<JawLog[]> {
-  try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY_LOGS);
-    if (!raw) return [];
-    return JSON.parse(raw) as JawLog[];
-  } catch {
-    return [];
-  }
-}
-
-export async function getTodayLogs(): Promise<JawLog[]> {
-  const todayKey = formatDateKey();
-  const all = await getAllLogs();
-  return all.filter((l) => l.date === todayKey);
 }
 
 /**
- * Salva um novo registro com proteção contra spam (mínimo de 60s entre cliques acidentais)
+ * Inicia uma NOVA sessão isolada, zerando o placar
  */
-export async function saveLog(
+export async function startNewSession(
+  intervalMinutes: number,
+  plannedHours: number | null = null
+): Promise<MonitoringSession> {
+  const now = new Date();
+  const session: MonitoringSession = {
+    id: `session_${now.getTime()}_${Math.random().toString(36).substring(2, 6)}`,
+    date: formatDateKey(now),
+    startedAt: now.getTime(),
+    endedAt: null,
+    intervalMinutes,
+    plannedHours,
+    totalChecks: 0,
+    relaxedCount: 0,
+    clenchingCount: 0,
+    relaxedPercentage: 0,
+    clenchingPercentage: 0,
+  };
+
+  await AsyncStorage.setItem(STORAGE_KEY_ACTIVE_SESSION, JSON.stringify(session));
+  return session;
+}
+
+/**
+ * Registra uma resposta (voto) na sessão ativa
+ */
+export async function recordVoteInActiveSession(
   status: JawStatus,
   source: LogSource = 'app_manual'
-): Promise<{ success: boolean; reason?: string; log?: JawLog }> {
+): Promise<{ success: boolean; session: MonitoringSession | null; log?: JawLog; reason?: string }> {
+  const activeSession = await getActiveSession();
   const now = new Date();
-  const currentTimestamp = now.getTime();
+  const nowMs = now.getTime();
 
-  // Verifica cooldown de segurança contra cliques múltiplos seguidos
-  const session = await getSessionState();
-  if (session.lastLogAt && currentTimestamp - session.lastLogAt < 45 * 1000) {
-    // Menos de 45 segundos do último registro: ignora clique repetido
-    return { success: false, reason: 'Aguarde o próximo ciclo para responder novamente.' };
-  }
-
-  const newLog: JawLog = {
-    id: `log_${currentTimestamp}_${Math.random().toString(36).substring(2, 6)}`,
-    timestamp: currentTimestamp,
+  // Cria o log individual
+  const log: JawLog = {
+    id: `log_${nowMs}_${Math.random().toString(36).substring(2, 6)}`,
+    sessionId: activeSession ? activeSession.id : undefined,
+    timestamp: nowMs,
     date: formatDateKey(now),
     time: formatTimeKey(now),
     hour: now.getHours(),
@@ -113,32 +114,136 @@ export async function saveLog(
   };
 
   try {
-    const existing = await getAllLogs();
-    await AsyncStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify([newLog, ...existing]));
+    // Salva nos logs gerais
+    const rawLogs = await AsyncStorage.getItem(STORAGE_KEY_LOGS);
+    const logs: JawLog[] = rawLogs ? JSON.parse(rawLogs) : [];
+    await AsyncStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify([log, ...logs]));
 
-    // Atualiza estado da sessão com o último registro feito
-    await saveSessionState({
-      ...session,
-      lastLogAt: currentTimestamp,
-      lastLogStatus: status,
-    });
+    // Se houver sessão ativa, atualiza os dados da sessão
+    if (activeSession) {
+      const newTotal = activeSession.totalChecks + 1;
+      const newRelaxed = activeSession.relaxedCount + (status === 'relaxed' ? 1 : 0);
+      const newClenching = activeSession.clenchingCount + (status === 'clenching' ? 1 : 0);
 
-    return { success: true, log: newLog };
+      const updatedSession: MonitoringSession = {
+        ...activeSession,
+        totalChecks: newTotal,
+        relaxedCount: newRelaxed,
+        clenchingCount: newClenching,
+        relaxedPercentage: Math.round((newRelaxed / newTotal) * 100),
+        clenchingPercentage: Math.round((newClenching / newTotal) * 100),
+      };
+
+      await AsyncStorage.setItem(STORAGE_KEY_ACTIVE_SESSION, JSON.stringify(updatedSession));
+      return { success: true, session: updatedSession, log };
+    }
+
+    return { success: true, session: null, log };
   } catch (error) {
-    console.error('Erro ao gravar log:', error);
-    return { success: false, reason: 'Erro interno de armazenamento' };
+    console.error('Erro ao registrar voto na sessão:', error);
+    return { success: false, session: null, reason: 'Erro interno de gravação' };
   }
 }
 
-export async function clearAllLogs(): Promise<void> {
-  await AsyncStorage.removeItem(STORAGE_KEY_LOGS);
+/**
+ * Encerra a sessão ativa e a move para a lista de sessões concluídas
+ */
+export async function finishActiveSession(): Promise<MonitoringSession | null> {
+  const active = await getActiveSession();
+  if (!active) return null;
+
+  const finished: MonitoringSession = {
+    ...active,
+    endedAt: Date.now(),
+  };
+
+  try {
+    const rawSessions = await AsyncStorage.getItem(STORAGE_KEY_SESSIONS);
+    const list: MonitoringSession[] = rawSessions ? JSON.parse(rawSessions) : [];
+    await AsyncStorage.setItem(STORAGE_KEY_SESSIONS, JSON.stringify([finished, ...list]));
+    await AsyncStorage.removeItem(STORAGE_KEY_ACTIVE_SESSION);
+    return finished;
+  } catch (error) {
+    console.error('Erro ao finalizar sessão:', error);
+    return active;
+  }
 }
 
-export function calculateDaySummary(logs: JawLog[], dateKey: string): DaySummary {
-  const dayLogs = logs.filter((l) => l.date === dateKey);
-  const total = dayLogs.length;
+/**
+ * Retorna todas as sessões finalizadas
+ */
+export async function getAllFinishedSessions(): Promise<MonitoringSession[]> {
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_KEY_SESSIONS);
+    if (!raw) return [];
+    return JSON.parse(raw) as MonitoringSession[];
+  } catch {
+    return [];
+  }
+}
 
-  if (total === 0) {
+/**
+ * Limpa todos os dados
+ */
+export async function clearAllData(): Promise<void> {
+  await AsyncStorage.multiRemove([
+    STORAGE_KEY_SESSIONS,
+    STORAGE_KEY_ACTIVE_SESSION,
+    STORAGE_KEY_LOGS,
+  ]);
+}
+
+/**
+ * Calcula resumo do dia com base em todos os logs da data
+ */
+export async function getDaySummary(dateKey: string = formatDateKey()): Promise<DaySummary> {
+  try {
+    const rawLogs = await AsyncStorage.getItem(STORAGE_KEY_LOGS);
+    const allLogs: JawLog[] = rawLogs ? JSON.parse(rawLogs) : [];
+    const dayLogs = allLogs.filter((l) => l.date === dateKey);
+
+    const total = dayLogs.length;
+    if (total === 0) {
+      return {
+        date: dateKey,
+        total: 0,
+        relaxedCount: 0,
+        clenchingCount: 0,
+        relaxedPercentage: 0,
+        clenchingPercentage: 0,
+        peakHour: null,
+      };
+    }
+
+    const relaxedCount = dayLogs.filter((l) => l.status === 'relaxed').length;
+    const clenchingCount = dayLogs.filter((l) => l.status === 'clenching').length;
+
+    const hourCounts: Record<number, number> = {};
+    dayLogs
+      .filter((l) => l.status === 'clenching')
+      .forEach((l) => {
+        hourCounts[l.hour] = (hourCounts[l.hour] || 0) + 1;
+      });
+
+    let peakHour: number | null = null;
+    let max = 0;
+    for (const [h, count] of Object.entries(hourCounts)) {
+      if (count > max) {
+        max = count;
+        peakHour = Number(h);
+      }
+    }
+
+    return {
+      date: dateKey,
+      total,
+      relaxedCount,
+      clenchingCount,
+      relaxedPercentage: Math.round((relaxedCount / total) * 100),
+      clenchingPercentage: Math.round((clenchingCount / total) * 100),
+      peakHour,
+    };
+  } catch {
     return {
       date: dateKey,
       total: 0,
@@ -149,47 +254,4 @@ export function calculateDaySummary(logs: JawLog[], dateKey: string): DaySummary
       peakHour: null,
     };
   }
-
-  const relaxedCount = dayLogs.filter((l) => l.status === 'relaxed').length;
-  const clenchingCount = dayLogs.filter((l) => l.status === 'clenching').length;
-
-  const hourCounts: Record<number, number> = {};
-  dayLogs
-    .filter((l) => l.status === 'clenching')
-    .forEach((l) => {
-      hourCounts[l.hour] = (hourCounts[l.hour] || 0) + 1;
-    });
-
-  let peakHour: number | null = null;
-  let maxCount = 0;
-  for (const [hourStr, count] of Object.entries(hourCounts)) {
-    if (count > maxCount) {
-      maxCount = count;
-      peakHour = Number(hourStr);
-    }
-  }
-
-  return {
-    date: dateKey,
-    total,
-    relaxedCount,
-    clenchingCount,
-    relaxedPercentage: Math.round((relaxedCount / total) * 100),
-    clenchingPercentage: Math.round((clenchingCount / total) * 100),
-    peakHour,
-  };
-}
-
-export async function getRecentSummaries(days: number = 7): Promise<DaySummary[]> {
-  const allLogs = await getAllLogs();
-  const summaries: DaySummary[] = [];
-
-  for (let i = 0; i < days; i++) {
-    const targetDate = new Date();
-    targetDate.setDate(targetDate.getDate() - i);
-    const key = formatDateKey(targetDate);
-    summaries.push(calculateDaySummary(allLogs, key));
-  }
-
-  return summaries;
 }

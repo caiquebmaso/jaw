@@ -4,7 +4,8 @@ export type LogSource = 'notification' | 'app_manual';
 
 export interface JawLog {
   id: string;
-  timestamp: number; // Unix timestamp em ms
+  sessionId?: string;
+  timestamp: number;
   date: string;      // YYYY-MM-DD
   time: string;      // HH:mm
   hour: number;      // 0-23
@@ -12,19 +13,31 @@ export interface JawLog {
   source: LogSource;
 }
 
+export interface MonitoringSession {
+  id: string;
+  date: string;                  // YYYY-MM-DD
+  startedAt: number;             // timestamp ms
+  endedAt: number | null;        // timestamp ms se finalizada
+  intervalMinutes: number;       // intervalo entre notificações
+  plannedHours: number | null;   // duração planejada em horas (1, 2, 4 ou null se livre)
+  totalChecks: number;
+  relaxedCount: number;
+  clenchingCount: number;
+  relaxedPercentage: number;
+  clenchingPercentage: number;
+}
+
 export interface UserSettings {
-  intervalMinutes: number; // Intervalo configurado pelo usuário (15, 30, 45, 60...)
+  defaultIntervalMinutes: number;
   soundEnabled: boolean;
   vibrationEnabled: boolean;
 }
 
-export interface SessionState {
+export interface ActiveSessionState {
   isActive: boolean;
-  startedAt: number | null;
+  session: MonitoringSession | null;
   nextNotificationAt: number | null;
   lastLogAt: number | null;
-  lastLogStatus: JawStatus | null;
-  intervalMinutes: number;
 }
 
 export interface DaySummary {
