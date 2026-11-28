@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { StyleSheet, SafeAreaView, View, Platform, StatusBar as RNStatusBar } from 'react-native';
+import { StyleSheet, SafeAreaView, View, Platform, StatusBar as RNStatusBar, AppState } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 
 import { theme } from './src/constants/theme';
@@ -19,6 +19,8 @@ import {
 } from './src/services/storage';
 import {
   configureNotificationsAsync,
+  checkNotificationPermissionAsync,
+  openDeviceSettingsAsync,
   registerNotificationResponseListener,
   startMonitoringSession,
   stopMonitoringSession,
@@ -32,6 +34,7 @@ import { SettingsScreen } from './src/screens/SettingsScreen';
 
 export default function App() {
   const [currentTab, setCurrentTab] = useState<TabType>('home');
+  const [hasPermission, setHasPermission] = useState<boolean>(true);
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [session, setSession] = useState<SessionState>(DEFAULT_SESSION);
   const [todaySummary, setTodaySummary] = useState<DaySummary>({
@@ -64,8 +67,15 @@ export default function App() {
   useEffect(() => {
     let subscription: { remove: () => void } | null = null;
 
+    async function checkPermission() {
+      const granted = await checkNotificationPermissionAsync();
+      setHasPermission(granted);
+      return granted;
+    }
+
     async function init() {
-      await configureNotificationsAsync();
+      const isGranted = await configureNotificationsAsync();
+      setHasPermission(isGranted);
       await refreshData();
 
       const currentSettings = await getSettings();
@@ -76,8 +86,17 @@ export default function App() {
 
     init();
 
+    // Re-verifica as permissões quando o usuário volta das configurações do celular
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        checkPermission();
+        refreshData();
+      }
+    });
+
     return () => {
       subscription?.remove();
+      appStateSub.remove();
     };
   }, [refreshData]);
 
@@ -130,6 +149,8 @@ export default function App() {
           <HomeScreen
             session={session}
             todaySummary={todaySummary}
+            hasPermission={hasPermission}
+            onOpenSettings={openDeviceSettingsAsync}
             onStartSession={handleStartSession}
             onStopSession={handleStopSession}
             onRecordStatus={handleRecordStatus}
@@ -146,6 +167,8 @@ export default function App() {
         {currentTab === 'settings' && (
           <SettingsScreen
             settings={settings}
+            hasPermission={hasPermission}
+            onOpenSettings={openDeviceSettingsAsync}
             onUpdateSettings={handleUpdateSettings}
             onClearData={handleClearData}
           />

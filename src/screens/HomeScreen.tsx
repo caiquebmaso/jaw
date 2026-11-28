@@ -23,6 +23,8 @@ const PRESET_OPTIONS = [
 interface HomeScreenProps {
   session: SessionState;
   todaySummary: DaySummary;
+  hasPermission: boolean;
+  onOpenSettings: () => void;
   onStartSession: (intervalMinutes: number) => void;
   onStopSession: () => void;
   onRecordStatus: (status: JawStatus) => void;
@@ -31,6 +33,8 @@ interface HomeScreenProps {
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   session,
   todaySummary,
+  hasPermission,
+  onOpenSettings,
   onStartSession,
   onStopSession,
   onRecordStatus,
@@ -89,6 +93,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      {/* Aviso de Permissão Negada */}
+      {!hasPermission && (
+        <View style={styles.permissionAlertCard}>
+          <Text style={styles.permissionAlertTitle}>Notificações desativadas</Text>
+          <Text style={styles.permissionAlertDesc}>
+            Você cancelou a permissão no aparelho. Para receber os lembretes no horário certo, ative as notificações nas configurações do seu celular.
+          </Text>
+          <TouchableOpacity
+            style={styles.permissionAlertBtn}
+            onPress={onOpenSettings}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.permissionAlertBtnText}>Ativar nas Configurações</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {!session.isActive ? (
         /* ESTADO 1: CONFIGURAÇÃO DE TEMPO */
         <View style={styles.card}>
@@ -293,6 +314,36 @@ const styles = StyleSheet.create({
     padding: theme.spacing.lg,
     paddingBottom: theme.spacing.xxl,
     gap: theme.spacing.lg,
+  },
+  permissionAlertCard: {
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    borderRadius: theme.borderRadius.md,
+    padding: theme.spacing.md,
+    gap: theme.spacing.sm,
+  },
+  permissionAlertTitle: {
+    color: '#C2410C',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  permissionAlertDesc: {
+    color: '#9A3412',
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  permissionAlertBtn: {
+    backgroundColor: '#EA580C',
+    paddingVertical: 10,
+    borderRadius: theme.borderRadius.sm,
+    alignItems: 'center',
+    marginTop: 2,
+  },
+  permissionAlertBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
   },
   card: {
     backgroundColor: theme.colors.surface,

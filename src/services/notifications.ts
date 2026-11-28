@@ -1,5 +1,5 @@
 import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
+import { Platform, Linking } from 'react-native';
 import { UserSettings, SessionState, JawStatus } from '../types';
 import { saveLog, saveSessionState, getSessionState } from './storage';
 
@@ -18,26 +18,56 @@ Notifications.setNotificationHandler({
   }),
 });
 
-export async function configureNotificationsAsync(): Promise<boolean> {
+/**
+ * Verifica o status atual da permissão de notificação no aparelho
+ */
+export async function checkNotificationPermissionAsync(): Promise<boolean> {
+  try {
+    const { status } = await Notifications.getPermissionsAsync();
+    return status === 'granted';
+  } catch (error) {
+    console.error('Erro ao verificar permissões:', error);
+    return false;
+  }
+}
+
+/**
+ * Tenta solicitar a permissão ou retorna se já foi concedida
+ */
+export async function requestNotificationPermissionAsync(): Promise<boolean> {
   try {
     const { status: existingStatus } = await Notifications.getPermissionsAsync();
-    let finalStatus = existingStatus;
+    if (existingStatus === 'granted') return true;
 
-    if (existingStatus !== 'granted') {
-      const { status } = await Notifications.requestPermissionsAsync();
-      finalStatus = status;
-    }
+    const { status } = await Notifications.requestPermissionsAsync();
+    return status === 'granted';
+  } catch (error) {
+    console.error('Erro ao solicitar permissões:', error);
+    return false;
+  }
+}
 
-    if (finalStatus !== 'granted') {
-      return false;
-    }
+/**
+ * Abre diretamente a tela de permissões do app nas configurações do Android/iOS
+ */
+export async function openDeviceSettingsAsync(): Promise<void> {
+  try {
+    await Linking.openSettings();
+  } catch (error) {
+    console.error('Erro ao abrir configurações do aparelho:', error);
+  }
+}
+
+export async function configureNotificationsAsync(): Promise<boolean> {
+  try {
+    const isGranted = await requestNotificationPermissionAsync();
 
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync('jaw_interval_channel', {
         name: 'Lembretes de Intervalo (Jaw)',
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 250, 150, 250],
-        lightColor: '#FAFAFA',
+        lightColor: '#059669',
         sound: 'default',
         enableVibrate: true,
         showBadge: true,
@@ -58,7 +88,7 @@ export async function configureNotificationsAsync(): Promise<boolean> {
       },
     ]);
 
-    return true;
+    return isGranted;
   } catch (error) {
     console.error('Erro ao configurar canal de notificações:', error);
     return false;
@@ -77,7 +107,6 @@ export async function startMonitoringSession(
   const now = Date.now();
   const nextTarget = now + intervalMinutes * 60 * 1000;
 
-  // Agenda a próxima notificação para exatamente daqui a X minutos
   await Notifications.scheduleNotificationAsync({
     content: {
       title: 'Verificação da Mandíbula',

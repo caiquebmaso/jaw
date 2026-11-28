@@ -16,12 +16,16 @@ import { JAW_CATEGORY_ID } from '../services/notifications';
 
 interface SettingsScreenProps {
   settings: UserSettings;
+  hasPermission: boolean;
+  onOpenSettings: () => void;
   onUpdateSettings: (newSettings: UserSettings) => void;
   onClearData: () => void;
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   settings,
+  hasPermission,
+  onOpenSettings,
   onUpdateSettings,
   onClearData,
 }) => {
@@ -87,6 +91,47 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         </Text>
       </View>
 
+      {/* Status da Permissão no Aparelho */}
+      <View style={styles.card}>
+        <View style={styles.row}>
+          <View style={styles.rowText}>
+            <Text style={styles.rowTitle}>Permissão no Aparelho</Text>
+            <Text style={styles.rowSub}>
+              {hasPermission
+                ? 'Notificações autorizadas pelo sistema operacional'
+                : 'Notificações bloqueadas nas configurações do celular'}
+            </Text>
+          </View>
+          <View
+            style={[
+              styles.badge,
+              hasPermission ? styles.badgeGranted : styles.badgeDenied,
+            ]}
+          >
+            <Text
+              style={[
+                styles.badgeText,
+                hasPermission ? styles.badgeTextGranted : styles.badgeTextDenied,
+              ]}
+            >
+              {hasPermission ? 'Ativo' : 'Bloqueado'}
+            </Text>
+          </View>
+        </View>
+
+        {!hasPermission && (
+          <TouchableOpacity
+            style={styles.openSettingsBtn}
+            onPress={onOpenSettings}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.openSettingsBtnText}>
+              Abrir Configurações do Celular para Ativar
+            </Text>
+          </TouchableOpacity>
+        )}
+      </View>
+
       <View style={styles.card}>
         <View style={styles.row}>
           <View style={styles.rowText}>
@@ -124,6 +169,47 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       </View>
 
       {/* Diagnóstico */}
+      {/* Status da Permissão no Aparelho */}
+      <View style={styles.card}>
+        <View style={styles.row}>
+          <View style={styles.rowText}>
+            <Text style={styles.rowTitle}>Permissão no Aparelho</Text>
+            <Text style={styles.rowSub}>
+              {hasPermission
+                ? 'Notificações autorizadas pelo sistema operacional'
+                : 'Notificações bloqueadas nas configurações do celular'}
+            </Text>
+          </View>
+          <View
+            style={[
+              styles.badge,
+              hasPermission ? styles.badgeGranted : styles.badgeDenied,
+            ]}
+          >
+            <Text
+              style={[
+                styles.badgeText,
+                hasPermission ? styles.badgeTextGranted : styles.badgeTextDenied,
+              ]}
+            >
+              {hasPermission ? 'Ativo' : 'Bloqueado'}
+            </Text>
+          </View>
+        </View>
+
+        {!hasPermission && (
+          <TouchableOpacity
+            style={styles.openSettingsBtn}
+            onPress={onOpenSettings}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.openSettingsBtnText}>
+              Abrir Configurações do Celular para Ativar
+            </Text>
+          </TouchableOpacity>
+        )}
+      </View>
+
       <View style={styles.card}>
         <Text style={styles.cardSectionTitle}>Diagnóstico de Notificação</Text>
         <Text style={styles.cardBody}>
@@ -202,6 +288,39 @@ const styles = StyleSheet.create({
   },
   rowText: {
     flex: 1,
+  },
+  badge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: theme.borderRadius.full,
+  },
+  badgeGranted: {
+    backgroundColor: theme.colors.relaxedSurface,
+  },
+  badgeDenied: {
+    backgroundColor: '#FEE2E2',
+  },
+  badgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  badgeTextGranted: {
+    color: theme.colors.relaxed,
+  },
+  badgeTextDenied: {
+    color: theme.colors.danger,
+  },
+  openSettingsBtn: {
+    backgroundColor: theme.colors.actionPrimary,
+    paddingVertical: 12,
+    borderRadius: theme.borderRadius.sm,
+    alignItems: 'center',
+    marginTop: theme.spacing.xs,
+  },
+  openSettingsBtnText: {
+    color: theme.colors.actionPrimaryText,
+    fontSize: 13,
+    fontWeight: '700',
   },
   rowTitle: {
     color: theme.colors.textPrimary,
