@@ -13,13 +13,18 @@ export interface JawLog {
 }
 
 export interface UserSettings {
-  enabled: boolean;
-  startHour: number;        // ex: 8 (08:00)
-  endHour: number;          // ex: 20 (20:00)
-  frequencyPerDay: number;  // ex: 8 notificações por dia
+  intervalMinutes: number; // Intervalo configurado pelo usuário (15, 30, 45, 60...)
   soundEnabled: boolean;
   vibrationEnabled: boolean;
-  autoReliefGuide: boolean; // Abrir guia de relaxamento ao registrar aperto
+}
+
+export interface SessionState {
+  isActive: boolean;
+  startedAt: number | null;
+  nextNotificationAt: number | null;
+  lastLogAt: number | null;
+  lastLogStatus: JawStatus | null;
+  intervalMinutes: number;
 }
 
 export interface DaySummary {
@@ -30,10 +35,4 @@ export interface DaySummary {
   relaxedPercentage: number;
   clenchingPercentage: number;
   peakHour: number | null;
-}
-
-export interface HourlyDistribution {
-  hour: number;
-  clenching: number;
-  relaxed: number;
 }

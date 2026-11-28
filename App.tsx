@@ -3,35 +3,39 @@ import { StyleSheet, SafeAreaView, View, Platform, StatusBar as RNStatusBar } fr
 import { StatusBar } from 'expo-status-bar';
 
 import { theme } from './src/constants/theme';
-import { UserSettings, DaySummary, JawLog, JawStatus } from './src/types';
+import { UserSettings, SessionState, DaySummary, JawStatus } from './src/types';
 import {
   getSettings,
   saveSettings,
+  getSessionState,
   saveLog,
   getTodayLogs,
   getRecentSummaries,
   calculateDaySummary,
   clearAllLogs,
   DEFAULT_SETTINGS,
+  DEFAULT_SESSION,
+  formatDateKey,
 } from './src/services/storage';
 import {
   configureNotificationsAsync,
   registerNotificationResponseListener,
-  scheduleSmartReminders,
+  startMonitoringSession,
+  stopMonitoringSession,
+  scheduleNextCycle,
 } from './src/services/notifications';
 
 import { Header, TabType } from './src/components/Header';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { ReportScreen } from './src/screens/ReportScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
-import { ReliefGuideModal } from './src/components/ReliefGuideModal';
 
 export default function App() {
   const [currentTab, setCurrentTab] = useState<TabType>('home');
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
-  const [todayLogs, setTodayLogs] = useState<JawLog[]>([]);
+  const [session, setSession] = useState<SessionState>(DEFAULT_SESSION);
   const [todaySummary, setTodaySummary] = useState<DaySummary>({
-    date: '',
+    date: formatDateKey(),
     total: 0,
     relaxedCount: 0,
     clenchingCount: 0,
@@ -40,48 +44,34 @@ export default function App() {
     peakHour: null,
   });
   const [recentSummaries, setRecentSummaries] = useState<DaySummary[]>([]);
-  const [reliefModalVisible, setReliefModalVisible] = useState(false);
 
-  // Recarrega todos os dados do banco local
   const refreshData = useCallback(async () => {
     try {
       const logs = await getTodayLogs();
-      const loadedSettings = await getSettings();
+      const currentSettings = await getSettings();
+      const currentSession = await getSessionState();
       const summaries = await getRecentSummaries(7);
 
-      setSettings(loadedSettings);
-      setTodayLogs(logs);
-      setTodaySummary(calculateDaySummary(logs, new Date().toISOString().split('T')[0]));
+      setSettings(currentSettings);
+      setSession(currentSession);
+      setTodaySummary(calculateDaySummary(logs, formatDateKey()));
       setRecentSummaries(summaries);
-    } catch (error) {
-      console.error('Erro ao atualizar dados:', error);
+    } catch (err) {
+      console.error('Erro ao sincronizar dados locais:', err);
     }
   }, []);
 
-  // Inicialização do App e das Notificações
   useEffect(() => {
     let subscription: { remove: () => void } | null = null;
 
     async function init() {
-      // 1. Configura canais Android e categorias interativas
-      const hasPermission = await configureNotificationsAsync();
-
-      // 2. Carrega configurações salvas
-      const initialSettings = await getSettings();
-      setSettings(initialSettings);
-
-      // 3. Se tiver permissão e estiver ativado, agenda os lembretes pseudo-aleatórios
-      if (hasPermission && initialSettings.enabled) {
-        await scheduleSmartReminders(initialSettings);
-      }
-
-      // 4. Carrega dados iniciais da tela
+      await configureNotificationsAsync();
       await refreshData();
 
-      // 5. Escuta toques nos botões da notificação nativa
-      subscription = registerNotificationResponseListener((_recordedStatus) => {
+      const currentSettings = await getSettings();
+      subscription = registerNotificationResponseListener(() => {
         refreshData();
-      });
+      }, currentSettings);
     }
 
     init();
@@ -91,24 +81,35 @@ export default function App() {
     };
   }, [refreshData]);
 
-  // Registro de status ao tocar nos botões da Home
-  const handleRecord = async (status: JawStatus) => {
-    await saveLog(status, 'app_manual');
-    await refreshData();
+  const handleStartSession = async (intervalMinutes: number) => {
+    const updatedSettings = { ...settings, intervalMinutes };
+    setSettings(updatedSettings);
+    await saveSettings(updatedSettings);
 
-    if (status === 'clenching' && settings.autoReliefGuide) {
-      setReliefModalVisible(true);
-    }
+    const newSession = await startMonitoringSession(intervalMinutes, updatedSettings);
+    setSession(newSession);
+    await refreshData();
   };
 
-  // Atualização de configurações pelo usuário
+  const handleStopSession = async () => {
+    const stopped = await stopMonitoringSession();
+    setSession(stopped);
+    await refreshData();
+  };
+
+  const handleRecordStatus = async (status: JawStatus) => {
+    const result = await saveLog(status, 'app_manual');
+    if (result.success && session.isActive) {
+      await scheduleNextCycle(settings);
+    }
+    await refreshData();
+  };
+
   const handleUpdateSettings = async (newSettings: UserSettings) => {
     setSettings(newSettings);
     await saveSettings(newSettings);
-    await scheduleSmartReminders(newSettings);
   };
 
-  // Limpeza de histórico
   const handleClearData = async () => {
     await clearAllLogs();
     await refreshData();
@@ -121,14 +122,17 @@ export default function App() {
         <Header
           currentTab={currentTab}
           onSelectTab={setCurrentTab}
-          isMonitoring={settings.enabled}
+          isActive={session.isActive}
+          intervalMinutes={session.intervalMinutes}
         />
 
         {currentTab === 'home' && (
           <HomeScreen
-            onRecord={handleRecord}
+            session={session}
             todaySummary={todaySummary}
-            recentLogs={todayLogs}
+            onStartSession={handleStartSession}
+            onStopSession={handleStopSession}
+            onRecordStatus={handleRecordStatus}
           />
         )}
 
@@ -146,11 +150,6 @@ export default function App() {
             onClearData={handleClearData}
           />
         )}
-
-        <ReliefGuideModal
-          visible={reliefModalVisible}
-          onClose={() => setReliefModalVisible(false)}
-        />
       </View>
     </SafeAreaView>
   );
