@@ -26,6 +26,7 @@
       "permissions": [
         "RECEIVE_BOOT_COMPLETED",
         "SCHEDULE_EXACT_ALARM",
+        "POST_NOTIFICATIONS",
         "VIBRATE"
       ]
     },
