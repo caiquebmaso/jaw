@@ -9,6 +9,7 @@ import {
   AppState,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import * as Notifications from 'expo-notifications';
 
 import { theme } from './src/constants/theme';
 import {
@@ -116,6 +117,16 @@ export default function App() {
       setIsReady(true);
 
       const latestConfig = await getUserConfig();
+      
+      // Verifica se o app foi aberto pelo toque em uma notificação (cold-start)
+      const lastResponse = await Notifications.getLastNotificationResponseAsync();
+      if (lastResponse) {
+        const actionId = lastResponse.actionIdentifier;
+        if (actionId === Notifications.DEFAULT_ACTION_IDENTIFIER) {
+          setQuickCheckVisible(true);
+        }
+      }
+
       subscription = registerNotificationListener(
         () => {
           loadAllData();
