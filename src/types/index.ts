@@ -1,6 +1,8 @@
-export type JawStatus = 'clenching' | 'relaxed';
+export type JawStatus = 'relaxed' | 'touching' | 'clenching';
 
-export type LogSource = 'notification' | 'app_manual';
+export type JawTrigger = 'focus' | 'stress' | 'commute' | 'phone' | 'other';
+
+export type LogSource = 'notification_action' | 'notification_tap' | 'app_manual';
 
 export interface JawLog {
   id: string;
@@ -10,42 +12,53 @@ export interface JawLog {
   time: string;      // HH:mm
   hour: number;      // 0-23
   status: JawStatus;
+  trigger?: JawTrigger;
   source: LogSource;
+}
+
+export interface PainCheck {
+  date: string;      // YYYY-MM-DD
+  level: number;     // 0 a 10
+  timestamp: number;
 }
 
 export interface MonitoringSession {
   id: string;
-  date: string;                  // YYYY-MM-DD
-  startedAt: number;             // timestamp ms
-  endedAt: number | null;        // timestamp ms se finalizada
-  intervalMinutes: number;       // intervalo entre notificações
-  plannedHours: number | null;   // duração planejada em horas (1, 2, 4 ou null se livre)
+  name: string;
+  date: string;
+  startedAt: number;
+  endedAt: number | null;
+  intervalMinutes: number;
+  plannedHours: number | null;
+  smartJitter: boolean;
   totalChecks: number;
   relaxedCount: number;
+  touchingCount: number;
   clenchingCount: number;
-  relaxedPercentage: number;
-  clenchingPercentage: number;
+  jawScore: number; // 0 a 100
 }
 
-export interface UserSettings {
+export interface UserConfig {
+  hasCompletedOnboarding: boolean;
   defaultIntervalMinutes: number;
+  activeWindowStart: number; // ex: 8 (08:00)
+  activeWindowEnd: number;   // ex: 20 (20:00)
+  smartJitter: boolean;      // variação sutil anti-habituação
   soundEnabled: boolean;
   vibrationEnabled: boolean;
 }
 
-export interface ActiveSessionState {
-  isActive: boolean;
-  session: MonitoringSession | null;
-  nextNotificationAt: number | null;
-  lastLogAt: number | null;
+export interface HourlyMetric {
+  hour: number;
+  relaxed: number;
+  touching: number;
+  clenching: number;
+  tensionCount: number;
 }
 
-export interface DaySummary {
-  date: string;
-  total: number;
-  relaxedCount: number;
-  clenchingCount: number;
-  relaxedPercentage: number;
-  clenchingPercentage: number;
-  peakHour: number | null;
+export interface TriggerMetric {
+  trigger: JawTrigger;
+  label: string;
+  count: number;
+  percentage: number;
 }

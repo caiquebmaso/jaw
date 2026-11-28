@@ -1,21 +1,41 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { StyleSheet, SafeAreaView, View, Platform, StatusBar as RNStatusBar, AppState } from 'react-native';
+import {
+  StyleSheet,
+  SafeAreaView,
+  View,
+  Text,
+  Platform,
+  StatusBar as RNStatusBar,
+  AppState,
+} from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 
 import { theme } from './src/constants/theme';
-import { UserSettings, MonitoringSession, DaySummary, JawStatus } from './src/types';
 import {
-  getSettings,
-  saveSettings,
+  UserConfig,
+  MonitoringSession,
+  JawLog,
+  HourlyMetric,
+  TriggerMetric,
+  PainCheck,
+  JawStatus,
+  JawTrigger,
+} from './src/types';
+import {
+  getUserConfig,
+  saveUserConfig,
   getActiveSession,
   startNewSession,
-  recordVoteInActiveSession,
+  recordCheck,
   finishActiveSession,
-  getAllFinishedSessions,
+  getFinishedSessions,
+  getSessionLogs,
+  getHourlyMetrics,
+  getTriggerMetrics,
+  getTodayPainCheck,
+  savePainCheck,
   clearAllData,
-  getDaySummary,
-  DEFAULT_SETTINGS,
-  formatDateKey,
+  DEFAULT_CONFIG,
 } from './src/services/storage';
 import {
   configureNotificationsAsync,
@@ -23,179 +43,344 @@ import {
   openDeviceSettingsAsync,
   scheduleNextSessionNotification,
   cancelAllSessionNotifications,
-  registerNotificationResponseListener,
+  registerNotificationListener,
 } from './src/services/notifications';
 
-import { Header, TabType } from './src/components/Header';
-import { HomeScreen } from './src/screens/HomeScreen';
-import { ReportScreen } from './src/screens/ReportScreen';
+import { BottomTabBar, MainTab } from './src/components/BottomTabBar';
+import { QuickCheckModal } from './src/components/QuickCheckModal';
+import { OnboardingScreen } from './src/screens/OnboardingScreen';
+import { DashboardScreen } from './src/screens/DashboardScreen';
+import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
+import { ReliefScreen } from './src/screens/ReliefScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 
 export default function App() {
-  const [currentTab, setCurrentTab] = useState<TabType>('home');
-  const [hasPermission, setHasPermission] = useState<boolean>(true);
-  const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
+  const [isReady, setIsReady] = useState(false);
+  const [config, setConfig] = useState<UserConfig>(DEFAULT_CONFIG);
+  const [currentTab, setCurrentTab] = useState<MainTab>('dashboard');
+  const [hasPermission, setHasPermission] = useState(true);
+
   const [activeSession, setActiveSession] = useState<MonitoringSession | null>(null);
+  const [sessionLogs, setSessionLogs] = useState<JawLog[]>([]);
   const [finishedSessions, setFinishedSessions] = useState<MonitoringSession[]>([]);
+  const [hourlyMetrics, setHourlyMetrics] = useState<HourlyMetric[]>([]);
+  const [triggerMetrics, setTriggerMetrics] = useState<TriggerMetric[]>([]);
+  const [todayPain, setTodayPain] = useState<PainCheck | null>(null);
   const [nextNotificationAt, setNextNotificationAt] = useState<number | null>(null);
-  const [todaySummary, setTodaySummary] = useState<DaySummary>({
-    date: formatDateKey(),
-    total: 0,
-    relaxedCount: 0,
-    clenchingCount: 0,
-    relaxedPercentage: 0,
-    clenchingPercentage: 0,
-    peakHour: null,
-  });
+  const [quickCheckVisible, setQuickCheckVisible] = useState(false);
 
-  const refreshData = useCallback(async () => {
+  const loadAllData = useCallback(async () => {
     try {
-      const currentActive = await getActiveSession();
-      const finished = await getAllFinishedSessions();
-      const summary = await getDaySummary();
-      const loadedSettings = await getSettings();
+      const [
+        loadedConfig,
+        active,
+        finished,
+        hourly,
+        triggers,
+        pain,
+      ] = await Promise.all([
+        getUserConfig(),
+        getActiveSession(),
+        getFinishedSessions(),
+        getHourlyMetrics(7),
+        getTriggerMetrics(),
+        getTodayPainCheck(),
+      ]);
 
-      setActiveSession(currentActive);
+      setConfig(loadedConfig);
+      setActiveSession(active);
       setFinishedSessions(finished);
-      setTodaySummary(summary);
-      setSettings(loadedSettings);
+      setHourlyMetrics(hourly);
+      setTriggerMetrics(triggers);
+      setTodayPain(pain);
+
+      if (active) {
+        const logs = await getSessionLogs(active.id);
+        setSessionLogs(logs);
+      } else {
+        setSessionLogs([]);
+      }
     } catch (err) {
-      console.error('Erro ao sincronizar dados locais:', err);
+      console.error('Erro ao carregar dados do app:', err);
     }
   }, []);
 
   useEffect(() => {
     let subscription: { remove: () => void } | null = null;
 
-    async function checkPermission() {
-      const granted = await checkNotificationPermissionAsync();
+    async function bootstrap() {
+      const granted = await configureNotificationsAsync();
       setHasPermission(granted);
-      return granted;
+
+      await loadAllData();
+      setIsReady(true);
+
+      const latestConfig = await getUserConfig();
+      subscription = registerNotificationListener(
+        () => {
+          loadAllData();
+        },
+        () => {
+          // Quando usuário toca na notificação, abre QuickCheckModal instantâneo
+          setQuickCheckVisible(true);
+        },
+        latestConfig
+      );
     }
 
-    async function init() {
-      const isGranted = await configureNotificationsAsync();
-      setHasPermission(isGranted);
-      await refreshData();
+    bootstrap();
 
-      const currentSettings = await getSettings();
-      subscription = registerNotificationResponseListener((_status, _session) => {
-        refreshData();
-      }, currentSettings);
-    }
-
-    init();
-
-    const appStateSub = AppState.addEventListener('change', (nextState) => {
+    const appStateListener = AppState.addEventListener('change', async (nextState) => {
       if (nextState === 'active') {
-        checkPermission();
-        refreshData();
+        const granted = await checkNotificationPermissionAsync();
+        setHasPermission(granted);
+        loadAllData();
       }
     });
 
     return () => {
       subscription?.remove();
-      appStateSub.remove();
+      appStateListener.remove();
     };
-  }, [refreshData]);
+  }, [loadAllData]);
 
-  // Inicia uma NOVA sessão isolada com placar zerado
-  const handleStartSession = async (intervalMinutes: number, plannedHours: number | null) => {
-    const newSession = await startNewSession(intervalMinutes, plannedHours);
-    setActiveSession(newSession);
+  // Finaliza Onboarding inicial, salva preferências e já cria a primeira sessão
+  const handleCompleteOnboarding = async (intervalMinutes: number, smartJitter: boolean) => {
+    const granted = await configureNotificationsAsync();
+    setHasPermission(granted);
 
-    const nextTime = await scheduleNextSessionNotification(intervalMinutes, settings);
-    setNextNotificationAt(nextTime);
+    const newConfig: UserConfig = {
+      ...config,
+      hasCompletedOnboarding: true,
+      defaultIntervalMinutes: intervalMinutes,
+      smartJitter,
+    };
 
-    await refreshData();
+    setConfig(newConfig);
+    await saveUserConfig(newConfig);
+
+    // Inicia primeira sessão ativa direto no Painel
+    await startNewSession(intervalMinutes, null, smartJitter);
+    const nextPing = await scheduleNextSessionNotification(intervalMinutes, newConfig);
+    setNextNotificationAt(nextPing);
+
+    await loadAllData();
+    setCurrentTab('dashboard');
   };
 
-  // Encerra a sessão ativa e salva no histórico
+  const handleStartSession = async (intervalMinutes: number, plannedHours: number | null) => {
+    const newSession = await startNewSession(intervalMinutes, plannedHours, config.smartJitter);
+    setActiveSession(newSession);
+
+    const nextPing = await scheduleNextSessionNotification(intervalMinutes, config);
+    setNextNotificationAt(nextPing);
+
+    await loadAllData();
+  };
+
   const handleFinishSession = async () => {
     await cancelAllSessionNotifications();
     setNextNotificationAt(null);
     await finishActiveSession();
-    await refreshData();
+    await loadAllData();
   };
 
-  // Voto efetuado na tela do app
-  const handleRecordStatus = async (status: JawStatus) => {
-    await recordVoteInActiveSession(status, 'app_manual');
-
-    // Se estiver em sessão ativa, agenda a próxima notificação do ciclo
+  const handleSubmitVote = async (status: JawStatus, trigger?: JawTrigger) => {
+    await recordCheck(status, 'app_manual', trigger);
     if (activeSession) {
-      const nextTime = await scheduleNextSessionNotification(activeSession.intervalMinutes, settings);
-      setNextNotificationAt(nextTime);
+      const nextPing = await scheduleNextSessionNotification(
+        activeSession.intervalMinutes,
+        config
+      );
+      setNextNotificationAt(nextPing);
     }
-
-    await refreshData();
+    await loadAllData();
   };
 
-  const handleUpdateSettings = async (newSettings: UserSettings) => {
-    setSettings(newSettings);
-    await saveSettings(newSettings);
+  const handleUpdateConfig = async (newConfig: UserConfig) => {
+    setConfig(newConfig);
+    await saveUserConfig(newConfig);
+  };
+
+  const handleSavePain = async (level: number) => {
+    const saved = await savePainCheck(level);
+    setTodayPain(saved);
   };
 
   const handleClearData = async () => {
     await cancelAllSessionNotifications();
-    setActiveSession(null);
     setNextNotificationAt(null);
     await clearAllData();
-    await refreshData();
+    await loadAllData();
   };
+
+  const handleResetOnboarding = async () => {
+    await cancelAllSessionNotifications();
+    setNextNotificationAt(null);
+    const resetConfig: UserConfig = { ...config, hasCompletedOnboarding: false };
+    setConfig(resetConfig);
+    await saveUserConfig(resetConfig);
+  };
+
+  if (!isReady) {
+    return (
+      <SafeAreaView style={styles.loadingContainer}>
+        <Text style={styles.loadingText}>JAW</Text>
+      </SafeAreaView>
+    );
+  }
+
+  // Se ainda não configurou pela primeira vez, exibe o Onboarding guiado
+  if (!config.hasCompletedOnboarding) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <OnboardingScreen onComplete={handleCompleteOnboarding} />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="dark" />
-      <View style={styles.container}>
-        <Header
-          currentTab={currentTab}
-          onSelectTab={setCurrentTab}
-          isActive={activeSession !== null}
-          intervalMinutes={activeSession ? activeSession.intervalMinutes : settings.defaultIntervalMinutes}
-        />
 
-        {currentTab === 'home' && (
-          <HomeScreen
+      {/* Topo Minimalista Global */}
+      <View style={styles.topHeader}>
+        <Text style={styles.headerBrand}>JAW</Text>
+        <View style={[styles.statusBadge, activeSession ? styles.badgeActive : styles.badgeIdle]}>
+          <View style={[styles.dot, activeSession ? styles.dotActive : styles.dotIdle]} />
+          <Text style={[styles.statusText, activeSession ? styles.statusTextActive : styles.statusTextIdle]}>
+            {activeSession ? `Sessão ativa • ${activeSession.intervalMinutes}m` : 'Em espera'}
+          </Text>
+        </View>
+      </View>
+
+      {/* Conteúdo Principal das Abas */}
+      <View style={styles.mainContent}>
+        {currentTab === 'dashboard' && (
+          <DashboardScreen
+            config={config}
             activeSession={activeSession}
+            sessionLogs={sessionLogs}
             nextNotificationAt={nextNotificationAt}
             hasPermission={hasPermission}
             onOpenSettings={openDeviceSettingsAsync}
             onStartSession={handleStartSession}
             onFinishSession={handleFinishSession}
-            onRecordStatus={handleRecordStatus}
+            onOpenQuickCheck={() => setQuickCheckVisible(true)}
           />
         )}
 
-        {currentTab === 'report' && (
-          <ReportScreen
+        {currentTab === 'analytics' && (
+          <AnalyticsScreen
             finishedSessions={finishedSessions}
-            todaySummary={todaySummary}
+            hourlyMetrics={hourlyMetrics}
+            triggerMetrics={triggerMetrics}
+            todayPain={todayPain}
+            onSavePain={handleSavePain}
           />
         )}
+
+        {currentTab === 'relief' && <ReliefScreen />}
 
         {currentTab === 'settings' && (
           <SettingsScreen
-            settings={settings}
+            config={config}
             hasPermission={hasPermission}
-            onOpenSettings={openDeviceSettingsAsync}
-            onUpdateSettings={handleUpdateSettings}
+            onOpenDeviceSettings={openDeviceSettingsAsync}
+            onUpdateConfig={handleUpdateConfig}
             onClearData={handleClearData}
+            onResetOnboarding={handleResetOnboarding}
           />
         )}
       </View>
+
+      {/* Barra de Navegação Inferior Nativa */}
+      <BottomTabBar currentTab={currentTab} onSelectTab={setCurrentTab} />
+
+      {/* Modal Instantâneo de Check-in (ao clicar no botão ou na notificação) */}
+      <QuickCheckModal
+        visible={quickCheckVisible}
+        onClose={() => setQuickCheckVisible(false)}
+        onSubmitVote={handleSubmitVote}
+      />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  loadingContainer: {
+    flex: 1,
+    backgroundColor: theme.colors.background,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loadingText: {
+    fontSize: 24,
+    fontWeight: '800',
+    letterSpacing: 4,
+    color: theme.colors.textPrimary,
+  },
   safeArea: {
     flex: 1,
     backgroundColor: theme.colors.background,
     paddingTop: Platform.OS === 'android' ? RNStatusBar.currentHeight : 0,
   },
-  container: {
-    flex: 1,
+  topHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: theme.spacing.lg,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.surfaceBorder,
     backgroundColor: theme.colors.background,
+  },
+  headerBrand: {
+    fontSize: 18,
+    fontWeight: '900',
+    letterSpacing: 2,
+    color: theme.colors.textPrimary,
+  },
+  statusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: theme.borderRadius.full,
+    borderWidth: 1,
+  },
+  badgeActive: {
+    backgroundColor: theme.colors.relaxedSurface,
+    borderColor: theme.colors.relaxedBorder,
+  },
+  badgeIdle: {
+    backgroundColor: theme.colors.surface,
+    borderColor: theme.colors.surfaceBorder,
+  },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  dotActive: {
+    backgroundColor: theme.colors.relaxed,
+  },
+  dotIdle: {
+    backgroundColor: theme.colors.textMuted,
+  },
+  statusText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  statusTextActive: {
+    color: theme.colors.relaxed,
+  },
+  statusTextIdle: {
+    color: theme.colors.textMuted,
+  },
+  mainContent: {
+    flex: 1,
   },
 });

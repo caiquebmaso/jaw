@@ -9,56 +9,42 @@ import {
   Alert,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import * as Notifications from 'expo-notifications';
+import { Bell, RotateCcw, Trash2, Info } from 'lucide-react-native';
 import { theme } from '../constants/theme';
-import { UserSettings } from '../types';
-import { JAW_CATEGORY_ID } from '../services/notifications';
+import { UserConfig } from '../types';
+import { triggerImmediateTestNotification } from '../services/notifications';
 
 interface SettingsScreenProps {
-  settings: UserSettings;
+  config: UserConfig;
   hasPermission: boolean;
-  onOpenSettings: () => void;
-  onUpdateSettings: (newSettings: UserSettings) => void;
+  onOpenDeviceSettings: () => void;
+  onUpdateConfig: (newConfig: UserConfig) => void;
   onClearData: () => void;
+  onResetOnboarding: () => void;
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
-  settings,
+  config,
   hasPermission,
-  onOpenSettings,
-  onUpdateSettings,
+  onOpenDeviceSettings,
+  onUpdateConfig,
   onClearData,
+  onResetOnboarding,
 }) => {
   const [testing, setTesting] = useState(false);
 
-  const handleTestNotification = async () => {
+  const handleTest = async () => {
     setTesting(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
     try {
-      await Notifications.scheduleNotificationAsync({
-        content: {
-          title: 'Como está sua mandíbula agora?',
-          body: 'Toque abaixo sem abrir o app: [Apertando] ou [Desencostado]',
-          categoryIdentifier: JAW_CATEGORY_ID,
-          sound: settings.soundEnabled,
-          priority: Notifications.AndroidNotificationPriority.MAX,
-          vibrate: settings.vibrationEnabled ? [0, 250, 150, 250] : undefined,
-        },
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-          seconds: 3,
-          channelId: 'jaw_session_channel',
-        },
-      });
-
+      await triggerImmediateTestNotification(config);
       Alert.alert(
-        'Alerta agendado',
-        'Em 3 segundos você receberá uma notificação com os botões [Apertando] e [Desencostado]. Deslize a notificação para votar direto!'
+        'Teste enviado',
+        'Aguarde 3 segundos. Toque na notificação quando ela aparecer para abrir o Check-in Rápido instantaneamente.'
       );
-    } catch (e) {
-      console.error(e);
-      Alert.alert('Erro', 'Não foi possível agendar o teste.');
+    } catch {
+      Alert.alert('Erro', 'Verifique se as permissões estão ativas.');
     } finally {
       setTimeout(() => setTesting(false), 3000);
     }
@@ -66,8 +52,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   const confirmClear = () => {
     Alert.alert(
-      'Limpar histórico de sessões',
-      'Deseja apagar todas as sessões e votos salvos no aparelho?',
+      'Limpar todos os dados',
+      'Apagar todas as sessões, gráficos e logs registrados no aparelho?',
       [
         { text: 'Cancelar', style: 'cancel' },
         {
@@ -84,66 +70,52 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.headerBlock}>
-        <Text style={styles.title}>Preferências & Sistema</Text>
+      <View style={styles.header}>
+        <Text style={styles.title}>Ajustes e Sistema</Text>
         <Text style={styles.subtitle}>
-          Configurações de alerta e teste de entrega de notificações.
+          Preferências de alertas, notificações e gerenciamento de dados.
         </Text>
       </View>
 
-      {/* Status da Permissão */}
+      {/* Permissão Nativa */}
       <View style={styles.card}>
         <View style={styles.row}>
           <View style={styles.rowText}>
-            <Text style={styles.rowTitle}>Permissão no Aparelho</Text>
+            <Text style={styles.rowTitle}>Notificações no Aparelho</Text>
             <Text style={styles.rowSub}>
               {hasPermission
-                ? 'Notificações autorizadas pelo sistema operacional'
-                : 'Notificações bloqueadas nas configurações do celular'}
+                ? 'Autorizadas pelo sistema operacional'
+                : 'Bloqueadas nas configurações do celular'}
             </Text>
           </View>
-          <View
-            style={[
-              styles.badge,
-              hasPermission ? styles.badgeGranted : styles.badgeDenied,
-            ]}
-          >
-            <Text
-              style={[
-                styles.badgeText,
-                hasPermission ? styles.badgeTextGranted : styles.badgeTextDenied,
-              ]}
-            >
+          <View style={[styles.badge, hasPermission ? styles.badgeOk : styles.badgeErr]}>
+            <Text style={[styles.badgeText, hasPermission ? styles.badgeTextOk : styles.badgeTextErr]}>
               {hasPermission ? 'Ativo' : 'Bloqueado'}
             </Text>
           </View>
         </View>
 
         {!hasPermission && (
-          <TouchableOpacity
-            style={styles.openSettingsBtn}
-            onPress={onOpenSettings}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.openSettingsBtnText}>
-              Abrir Configurações do Celular para Ativar
-            </Text>
+          <TouchableOpacity style={styles.actionBtn} onPress={onOpenDeviceSettings}>
+            <Text style={styles.actionBtnText}>Abrir Configurações do Celular</Text>
           </TouchableOpacity>
         )}
       </View>
 
-      {/* Som e Vibração */}
+      {/* Comportamento */}
       <View style={styles.card}>
         <View style={styles.row}>
           <View style={styles.rowText}>
-            <Text style={styles.rowTitle}>Som nos alertas</Text>
-            <Text style={styles.rowSub}>Tocar áudio padrão do sistema ao notificar</Text>
+            <Text style={styles.rowTitle}>Variação Inteligente (±20%)</Text>
+            <Text style={styles.rowSub}>
+              Evita previsibilidade do alarme em intervalos acima de 5 min
+            </Text>
           </View>
           <Switch
-            value={settings.soundEnabled}
-            onValueChange={(val) => {
+            value={config.smartJitter}
+            onValueChange={(v) => {
               Haptics.selectionAsync();
-              onUpdateSettings({ ...settings, soundEnabled: val });
+              onUpdateConfig({ ...config, smartJitter: v });
             }}
             trackColor={{ false: theme.colors.surfaceBorder, true: theme.colors.relaxed }}
             thumbColor="#FFFFFF"
@@ -154,14 +126,32 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
         <View style={styles.row}>
           <View style={styles.rowText}>
-            <Text style={styles.rowTitle}>Vibração</Text>
-            <Text style={styles.rowSub}>Vibração física do aparelho nas notificações e toques</Text>
+            <Text style={styles.rowTitle}>Som nos alertas</Text>
+            <Text style={styles.rowSub}>Tocar alerta sonoro ao notificar</Text>
           </View>
           <Switch
-            value={settings.vibrationEnabled}
-            onValueChange={(val) => {
+            value={config.soundEnabled}
+            onValueChange={(v) => {
               Haptics.selectionAsync();
-              onUpdateSettings({ ...settings, vibrationEnabled: val });
+              onUpdateConfig({ ...config, soundEnabled: v });
+            }}
+            trackColor={{ false: theme.colors.surfaceBorder, true: theme.colors.relaxed }}
+            thumbColor="#FFFFFF"
+          />
+        </View>
+
+        <View style={styles.divider} />
+
+        <View style={styles.row}>
+          <View style={styles.rowText}>
+            <Text style={styles.rowTitle}>Vibração tátil</Text>
+            <Text style={styles.rowSub}>Feedback háptico nos botões e notificações</Text>
+          </View>
+          <Switch
+            value={config.vibrationEnabled}
+            onValueChange={(v) => {
+              Haptics.selectionAsync();
+              onUpdateConfig({ ...config, vibrationEnabled: v });
             }}
             trackColor={{ false: theme.colors.surfaceBorder, true: theme.colors.relaxed }}
             thumbColor="#FFFFFF"
@@ -169,27 +159,41 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         </View>
       </View>
 
-      {/* Teste da Notificação */}
+      {/* Diagnóstico e Nota Técnica */}
       <View style={styles.card}>
-        <Text style={styles.cardSectionTitle}>Teste de Voto na Notificação</Text>
-        <Text style={styles.cardBody}>
-          Dispara uma notificação em 3 segundos. Quando ela chegar, deslize-a para baixo ou segure-a para testar o voto direto nos botões [Apertando] e [Desencostado] sem abrir o app!
-        </Text>
+        <Text style={styles.sectionTitle}>Teste de Notificação</Text>
         <TouchableOpacity
-          style={styles.testButton}
-          onPress={handleTestNotification}
+          style={styles.testBtn}
+          onPress={handleTest}
           disabled={testing}
-          activeOpacity={0.7}
+          activeOpacity={0.75}
         >
-          <Text style={styles.testButtonText}>
-            {testing ? 'Disparando...' : 'Testar Notificação Agora (3s)'}
+          <Bell size={16} color={theme.colors.textPrimary} />
+          <Text style={styles.testBtnText}>
+            {testing ? 'Enviando em 3s...' : 'Disparar Notificação de Teste (3s)'}
           </Text>
         </TouchableOpacity>
+
+        <View style={styles.techNote}>
+          <Info size={15} color={theme.colors.textSecondary} />
+          <Text style={styles.techNoteText}>
+            Nota sobre o Expo Go: No aplicativo de testes Expo Go, o Android oculta botões diretos no banner por limitação do container compartilhado — tocar na notificação abre o Check-in instantâneo. No APK nativo compilado via EAS (`eas.json` pronto), os 3 botões aparecem direto na barra de notificação.
+          </Text>
+        </View>
       </View>
 
-      <TouchableOpacity style={styles.clearButton} onPress={confirmClear} activeOpacity={0.7}>
-        <Text style={styles.clearButtonText}>Apagar histórico de sessões</Text>
-      </TouchableOpacity>
+      {/* Manutenção */}
+      <View style={styles.maintenanceRow}>
+        <TouchableOpacity style={styles.secondaryBtn} onPress={onResetOnboarding}>
+          <RotateCcw size={14} color={theme.colors.textSecondary} />
+          <Text style={styles.secondaryBtnText}>Refazer Config. Inicial</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity style={styles.dangerBtn} onPress={confirmClear}>
+          <Trash2 size={14} color={theme.colors.danger} />
+          <Text style={styles.dangerBtnText}>Limpar Dados</Text>
+        </TouchableOpacity>
+      </View>
     </ScrollView>
   );
 };
@@ -204,19 +208,18 @@ const styles = StyleSheet.create({
     paddingBottom: theme.spacing.xxl,
     gap: theme.spacing.lg,
   },
-  headerBlock: {
-    gap: theme.spacing.xs,
+  header: {
+    gap: 4,
   },
   title: {
+    fontSize: 20,
+    fontWeight: '800',
     color: theme.colors.textPrimary,
-    fontSize: 18,
-    fontWeight: '700',
-    letterSpacing: -0.3,
+    letterSpacing: -0.4,
   },
   subtitle: {
-    color: theme.colors.textSecondary,
     fontSize: 13,
-    lineHeight: 18,
+    color: theme.colors.textSecondary,
   },
   card: {
     backgroundColor: theme.colors.surface,
@@ -227,67 +230,53 @@ const styles = StyleSheet.create({
     ...theme.shadow.card,
     gap: theme.spacing.md,
   },
-  cardSectionTitle: {
-    color: theme.colors.textMuted,
-    fontSize: 11,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-  },
-  cardBody: {
-    color: theme.colors.textSecondary,
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: -4,
-  },
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: theme.spacing.md,
+    gap: 12,
   },
   rowText: {
     flex: 1,
   },
   rowTitle: {
-    color: theme.colors.textPrimary,
     fontSize: 14,
     fontWeight: '600',
+    color: theme.colors.textPrimary,
   },
   rowSub: {
-    color: theme.colors.textSecondary,
     fontSize: 12,
+    color: theme.colors.textSecondary,
     marginTop: 2,
   },
   badge: {
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: theme.borderRadius.full,
   },
-  badgeGranted: {
+  badgeOk: {
     backgroundColor: theme.colors.relaxedSurface,
   },
-  badgeDenied: {
-    backgroundColor: '#FEE2E2',
+  badgeErr: {
+    backgroundColor: theme.colors.clenchingSurface,
   },
   badgeText: {
     fontSize: 11,
     fontWeight: '700',
   },
-  badgeTextGranted: {
+  badgeTextOk: {
     color: theme.colors.relaxed,
   },
-  badgeTextDenied: {
+  badgeTextErr: {
     color: theme.colors.danger,
   },
-  openSettingsBtn: {
+  actionBtn: {
     backgroundColor: theme.colors.actionPrimary,
     paddingVertical: 12,
     borderRadius: theme.borderRadius.sm,
     alignItems: 'center',
-    marginTop: theme.spacing.xs,
   },
-  openSettingsBtnText: {
+  actionBtnText: {
     color: theme.colors.actionPrimaryText,
     fontSize: 13,
     fontWeight: '700',
@@ -296,27 +285,77 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: theme.colors.surfaceBorder,
   },
-  testButton: {
+  sectionTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: theme.colors.textPrimary,
+  },
+  testBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
     backgroundColor: theme.colors.surfaceSubtle,
     borderWidth: 1,
     borderColor: theme.colors.surfaceBorder,
     paddingVertical: 12,
     borderRadius: theme.borderRadius.sm,
-    alignItems: 'center',
-    marginTop: theme.spacing.xs,
   },
-  testButtonText: {
-    color: theme.colors.textPrimary,
+  testBtnText: {
     fontSize: 13,
     fontWeight: '600',
+    color: theme.colors.textPrimary,
   },
-  clearButton: {
-    paddingVertical: theme.spacing.md,
+  techNote: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: theme.colors.surfaceSubtle,
+    padding: 12,
+    borderRadius: theme.borderRadius.sm,
+  },
+  techNoteText: {
+    flex: 1,
+    fontSize: 11,
+    color: theme.colors.textSecondary,
+    lineHeight: 16,
+  },
+  maintenanceRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  secondaryBtn: {
+    flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.surfaceBorder,
+    paddingVertical: 12,
+    borderRadius: theme.borderRadius.sm,
   },
-  clearButtonText: {
+  secondaryBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: theme.colors.textSecondary,
+  },
+  dangerBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: theme.colors.clenchingSurface,
+    borderWidth: 1,
+    borderColor: theme.colors.clenchingBorder,
+    paddingVertical: 12,
+    borderRadius: theme.borderRadius.sm,
+  },
+  dangerBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
     color: theme.colors.danger,
-    fontSize: 13,
-    fontWeight: '500',
   },
 });

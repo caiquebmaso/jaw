@@ -1,14 +1,12 @@
 import * as Notifications from 'expo-notifications';
 import { Platform, Linking } from 'react-native';
-import { UserSettings, MonitoringSession, JawStatus } from '../types';
-import {
-  recordVoteInActiveSession,
-  getActiveSession,
-} from './storage';
+import { UserConfig, JawStatus } from '../types';
+import { recordCheck, getActiveSession } from './storage';
 
-export const JAW_CATEGORY_ID = 'JAW_VOTE_CATEGORY';
-export const ACTION_CLENCHING = 'ACTION_CLENCHING';
-export const ACTION_RELAXED = 'ACTION_RELAXED';
+export const JAW_CATEGORY_ID = 'JAW_CHECK_CATEGORY';
+export const ACTION_RELAXED = 'STATE_RELAXED';
+export const ACTION_TOUCHING = 'STATE_TOUCHING';
+export const ACTION_CLENCHING = 'STATE_CLENCHING';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -25,21 +23,18 @@ export async function checkNotificationPermissionAsync(): Promise<boolean> {
   try {
     const { status } = await Notifications.getPermissionsAsync();
     return status === 'granted';
-  } catch (error) {
-    console.error('Erro ao verificar permissão:', error);
+  } catch {
     return false;
   }
 }
 
 export async function requestNotificationPermissionAsync(): Promise<boolean> {
   try {
-    const { status: existingStatus } = await Notifications.getPermissionsAsync();
-    if (existingStatus === 'granted') return true;
-
+    const { status: existing } = await Notifications.getPermissionsAsync();
+    if (existing === 'granted') return true;
     const { status } = await Notifications.requestPermissionsAsync();
     return status === 'granted';
-  } catch (error) {
-    console.error('Erro ao solicitar permissões:', error);
+  } catch {
     return false;
   }
 }
@@ -47,119 +42,143 @@ export async function requestNotificationPermissionAsync(): Promise<boolean> {
 export async function openDeviceSettingsAsync(): Promise<void> {
   try {
     await Linking.openSettings();
-  } catch (error) {
-    console.error('Erro ao abrir configurações:', error);
+  } catch (err) {
+    console.error('Erro ao abrir configurações:', err);
   }
 }
 
+/**
+ * Configura canal Android e categoria com os 3 botões clínicos (funciona em builds nativos / APK)
+ */
 export async function configureNotificationsAsync(): Promise<boolean> {
   try {
     const isGranted = await requestNotificationPermissionAsync();
 
     if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync('jaw_session_channel', {
-        name: 'Lembretes de Sessão (Jaw)',
+      await Notifications.setNotificationChannelAsync('jaw_clinical_channel', {
+        name: 'Monitoramento Jaw',
         importance: Notifications.AndroidImportance.MAX,
-        vibrationPattern: [0, 250, 150, 250],
+        vibrationPattern: [0, 220, 140, 220],
         lightColor: '#059669',
         sound: 'default',
         enableVibrate: true,
         showBadge: true,
         lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
-        bypassDnd: false,
       });
     }
 
-    // Configuração dos botões interativos na notificação
     await Notifications.setNotificationCategoryAsync(JAW_CATEGORY_ID, [
       {
-        identifier: ACTION_CLENCHING,
-        buttonTitle: '🦷 Apertando',
-        options: {
-          opensAppToForeground: false, // Vota sem abrir o app
-        },
+        identifier: ACTION_RELAXED,
+        buttonTitle: 'Afastados',
+        options: { opensAppToForeground: false },
       },
       {
-        identifier: ACTION_RELAXED,
-        buttonTitle: '✨ Desencostado',
-        options: {
-          opensAppToForeground: false, // Vota sem abrir o app
-        },
+        identifier: ACTION_TOUCHING,
+        buttonTitle: 'Encostados',
+        options: { opensAppToForeground: false },
+      },
+      {
+        identifier: ACTION_CLENCHING,
+        buttonTitle: 'Apertando',
+        options: { opensAppToForeground: false },
       },
     ]);
 
     return isGranted;
-  } catch (error) {
-    console.error('Erro ao configurar canal de notificações:', error);
+  } catch (err) {
+    console.error('Erro ao configurar notificações:', err);
     return false;
   }
 }
 
 /**
- * Agenda a próxima notificação da sessão
+ * Agenda a próxima notificação da sessão (com variação sutil opcional)
  */
 export async function scheduleNextSessionNotification(
   intervalMinutes: number,
-  settings: UserSettings
+  config: UserConfig
 ): Promise<number> {
   await Notifications.cancelAllScheduledNotificationsAsync();
 
-  const seconds = Math.max(10, intervalMinutes * 60);
-  const nextTarget = Date.now() + seconds * 1000;
+  let baseSeconds = Math.max(10, intervalMinutes * 60);
+  if (config.smartJitter && intervalMinutes >= 5) {
+    const variation = baseSeconds * 0.2; // +- 20%
+    baseSeconds = Math.round(baseSeconds + (Math.random() - 0.5) * 2 * variation);
+  }
+
+  const nextTarget = Date.now() + baseSeconds * 1000;
 
   await Notifications.scheduleNotificationAsync({
     content: {
-      title: 'Como está sua mandíbula agora?',
-      body: 'Toque abaixo sem abrir o app: [Apertando] ou [Desencostado]',
+      title: 'Check de Mandíbula',
+      body: 'Seus dentes estão afastados agora? Toque para registrar em 1 segundo.',
       categoryIdentifier: JAW_CATEGORY_ID,
-      sound: settings.soundEnabled,
+      sound: config.soundEnabled,
       priority: Notifications.AndroidNotificationPriority.MAX,
-      vibrate: settings.vibrationEnabled ? [0, 250, 150, 250] : undefined,
+      vibrate: config.vibrationEnabled ? [0, 220, 140, 220] : undefined,
+      data: { type: 'jaw_check_prompt' },
     },
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-      seconds,
-      channelId: 'jaw_session_channel',
+      seconds: baseSeconds,
+      channelId: 'jaw_clinical_channel',
     },
   });
 
   return nextTarget;
 }
 
-/**
- * Cancela todos os alertas ao pausar/encerrar a sessão
- */
+export async function triggerImmediateTestNotification(config: UserConfig): Promise<void> {
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: 'Teste do Jaw: Check de Mandíbula',
+      body: 'Toque na notificação para abrir o check-in instantâneo (ou use os botões no APK nativo).',
+      categoryIdentifier: JAW_CATEGORY_ID,
+      sound: config.soundEnabled,
+      priority: Notifications.AndroidNotificationPriority.MAX,
+      vibrate: config.vibrationEnabled ? [0, 220, 140, 220] : undefined,
+      data: { type: 'jaw_check_prompt' },
+    },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+      seconds: 3,
+      channelId: 'jaw_clinical_channel',
+    },
+  });
+}
+
 export async function cancelAllSessionNotifications(): Promise<void> {
   await Notifications.cancelAllScheduledNotificationsAsync();
 }
 
 /**
- * Registra o ouvinte para respostas diretas no banner da notificação
+ * Ouve tanto cliques diretos nos botões de ação (APK nativo)
+ * quanto o toque simples na notificação (abrindo o Check-in Modal rápido)
  */
-export function registerNotificationResponseListener(
-  onVoteRecorded?: (status: JawStatus, session: MonitoringSession | null) => void,
-  settings?: UserSettings
+export function registerNotificationListener(
+  onActionVote: (status: JawStatus) => void,
+  onNotificationTap: () => void,
+  config: UserConfig
 ): Notifications.EventSubscription {
   return Notifications.addNotificationResponseReceivedListener(async (response) => {
     const actionId = response.actionIdentifier;
-    let status: JawStatus | null = null;
 
-    if (actionId === ACTION_CLENCHING) {
-      status = 'clenching';
-    } else if (actionId === ACTION_RELAXED) {
-      status = 'relaxed';
-    }
+    let votedStatus: JawStatus | null = null;
+    if (actionId === ACTION_RELAXED) votedStatus = 'relaxed';
+    else if (actionId === ACTION_TOUCHING) votedStatus = 'touching';
+    else if (actionId === ACTION_CLENCHING) votedStatus = 'clenching';
 
-    if (status) {
-      const result = await recordVoteInActiveSession(status, 'notification');
+    if (votedStatus) {
+      await recordCheck(votedStatus, 'notification_action');
       const active = await getActiveSession();
-
-      // Se a sessão ainda estiver ativa, agenda o próximo alerta do ciclo
-      if (active && settings) {
-        await scheduleNextSessionNotification(active.intervalMinutes, settings);
+      if (active) {
+        await scheduleNextSessionNotification(active.intervalMinutes, config);
       }
-
-      onVoteRecorded?.(status, result.session);
+      onActionVote(votedStatus);
+    } else if (actionId === Notifications.DEFAULT_ACTION_IDENTIFIER) {
+      // Usuário tocou no corpo da notificação: abre o Check-in Rápido na hora
+      onNotificationTap();
     }
   });
 }
