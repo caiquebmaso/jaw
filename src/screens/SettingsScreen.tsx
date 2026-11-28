@@ -34,7 +34,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     try {
       await Notifications.scheduleNotificationAsync({
         content: {
-          title: 'Teste de Alerta (Jaw)',
+          title: 'Teste de Alerta - Jaw',
           body: 'Como está sua mandíbula agora? Responda pelos botões abaixo:',
           categoryIdentifier: JAW_CATEGORY_ID,
           sound: settings.soundEnabled,
@@ -50,7 +50,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
       Alert.alert(
         'Alerta agendado',
-        'Em 3 segundos você receberá uma notificação de teste com os botões [Apertando] e [Desencostado].'
+        'Em 3 segundos você receberá uma notificação com os botões [Apertando] e [Desencostados].'
       );
     } catch (e) {
       console.error(e);
@@ -81,7 +81,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.headerBlock}>
-        <Text style={styles.title}>Preferências do Sistema</Text>
+        <Text style={styles.title}>Preferências</Text>
         <Text style={styles.subtitle}>
           Configurações de alerta e comportamento no aparelho.
         </Text>
@@ -99,8 +99,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               Haptics.selectionAsync();
               onUpdateSettings({ ...settings, soundEnabled: val });
             }}
-            trackColor={{ false: theme.colors.surfaceSubtle, true: theme.colors.textPrimary }}
-            thumbColor="#09090B"
+            trackColor={{ false: theme.colors.surfaceBorder, true: theme.colors.relaxed }}
+            thumbColor="#FFFFFF"
           />
         </View>
 
@@ -117,17 +117,17 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               Haptics.selectionAsync();
               onUpdateSettings({ ...settings, vibrationEnabled: val });
             }}
-            trackColor={{ false: theme.colors.surfaceSubtle, true: theme.colors.textPrimary }}
-            thumbColor="#09090B"
+            trackColor={{ false: theme.colors.surfaceBorder, true: theme.colors.relaxed }}
+            thumbColor="#FFFFFF"
           />
         </View>
       </View>
 
-      {/* Teste de Notificação */}
+      {/* Diagnóstico */}
       <View style={styles.card}>
-        <Text style={styles.cardSectionTitle}>Diagnóstico</Text>
+        <Text style={styles.cardSectionTitle}>Diagnóstico de Notificação</Text>
         <Text style={styles.cardBody}>
-          Dispara uma notificação nativa em 3 segundos para confirmar se as permissões e o som do seu celular estão funcionando.
+          Dispara uma notificação nativa em 3 segundos para confirmar se os botões interativos e o som estão funcionando no seu aparelho.
         </Text>
         <TouchableOpacity
           style={styles.testButton}
@@ -141,7 +141,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         </TouchableOpacity>
       </View>
 
-      {/* Zona de Limpeza */}
       <TouchableOpacity style={styles.clearButton} onPress={confirmClear} activeOpacity={0.7}>
         <Text style={styles.clearButtonText}>Apagar histórico de registros</Text>
       </TouchableOpacity>
@@ -179,6 +178,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.colors.surfaceBorder,
     padding: theme.spacing.lg,
+    ...theme.shadow.card,
     gap: theme.spacing.md,
   },
   cardSectionTitle: {
@@ -222,7 +222,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.colors.surfaceBorder,
     paddingVertical: 12,
-    borderRadius: theme.borderRadius.xs,
+    borderRadius: theme.borderRadius.sm,
     alignItems: 'center',
     marginTop: theme.spacing.xs,
   },

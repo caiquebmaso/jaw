@@ -26,7 +26,7 @@ export const Header: React.FC<HeaderProps> = ({
           <View style={[styles.statusBadge, isActive ? styles.badgeActive : styles.badgeInactive]}>
             <View style={[styles.statusDot, isActive ? styles.dotActive : styles.dotInactive]} />
             <Text style={[styles.statusText, isActive ? styles.statusTextActive : styles.statusTextInactive]}>
-              {isActive ? `A cada ${intervalMinutes}m` : 'Pausado'}
+              {isActive ? `A cada ${intervalMinutes} min` : 'Pausado'}
             </Text>
           </View>
         </View>
@@ -79,11 +79,9 @@ export const Header: React.FC<HeaderProps> = ({
 const styles = StyleSheet.create({
   container: {
     paddingHorizontal: theme.spacing.lg,
-    paddingTop: theme.spacing.xl,
+    paddingTop: theme.spacing.lg,
     paddingBottom: theme.spacing.md,
     backgroundColor: theme.colors.background,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.surfaceBorder,
   },
   topRow: {
     marginBottom: theme.spacing.md,
@@ -97,14 +95,14 @@ const styles = StyleSheet.create({
     color: theme.colors.textPrimary,
     fontSize: 22,
     fontWeight: '800',
-    letterSpacing: 2,
+    letterSpacing: 1.5,
   },
   statusBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: theme.borderRadius.full,
     borderWidth: 1,
   },
@@ -128,9 +126,8 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.textMuted,
   },
   statusText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
-    letterSpacing: 0.3,
   },
   statusTextActive: {
     color: theme.colors.relaxed,
@@ -140,11 +137,9 @@ const styles = StyleSheet.create({
   },
   navigation: {
     flexDirection: 'row',
-    backgroundColor: theme.colors.surface,
+    backgroundColor: theme.colors.surfaceSubtle,
     borderRadius: theme.borderRadius.sm,
     padding: 3,
-    borderWidth: 1,
-    borderColor: theme.colors.surfaceBorder,
   },
   navItem: {
     flex: 1,
@@ -153,7 +148,8 @@ const styles = StyleSheet.create({
     borderRadius: theme.borderRadius.xs,
   },
   navItemActive: {
-    backgroundColor: theme.colors.surfaceSubtle,
+    backgroundColor: theme.colors.surface,
+    ...theme.shadow.card,
   },
   navText: {
     color: theme.colors.textMuted,

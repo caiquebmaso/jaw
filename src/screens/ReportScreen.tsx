@@ -28,7 +28,7 @@ export const ReportScreen: React.FC<ReportScreenProps> = ({
       'Controle de Bruxismo de Vigília',
       `Data de emissão: ${new Date().toLocaleDateString('pt-BR')}`,
       '',
-      `Hoje: ${todaySummary.relaxedPercentage}% desencostado (${todaySummary.relaxedCount} relaxados / ${todaySummary.clenchingCount} apertos)`,
+      `Hoje: ${todaySummary.relaxedPercentage}% dentes livres (${todaySummary.relaxedCount} relaxados / ${todaySummary.clenchingCount} apertos)`,
     ];
 
     if (todaySummary.peakHour !== null) {
@@ -38,7 +38,7 @@ export const ReportScreen: React.FC<ReportScreenProps> = ({
     lines.push('', 'Histórico recente:');
     recentSummaries.forEach((s) => {
       if (s.total > 0) {
-        lines.push(`• ${s.date}: ${s.relaxedPercentage}% desencostado (${s.total} checagens)`);
+        lines.push(`• ${s.date}: ${s.relaxedPercentage}% relaxado (${s.total} checagens)`);
       }
     });
 
@@ -55,13 +55,13 @@ export const ReportScreen: React.FC<ReportScreenProps> = ({
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.headerBlock}>
-        <Text style={styles.title}>Histórico & Dados</Text>
+        <Text style={styles.title}>Histórico e Estatísticas</Text>
         <Text style={styles.subtitle}>
-          Registros diários para acompanhamento da evolução postural da mandíbula.
+          Acompanhamento do hábito de apertamento ao longo dos dias.
         </Text>
       </View>
 
-      {/* Resumo do Dia */}
+      {/* Resumo de Hoje */}
       <View style={styles.card}>
         <Text style={styles.cardSectionTitle}>Hoje</Text>
 
@@ -99,7 +99,7 @@ export const ReportScreen: React.FC<ReportScreenProps> = ({
         )}
       </View>
 
-      {/* Tabela dos Últimos Dias */}
+      {/* Histórico dos 7 Dias */}
       <View style={styles.card}>
         <Text style={styles.cardSectionTitle}>Últimos 7 Dias</Text>
 
@@ -111,7 +111,7 @@ export const ReportScreen: React.FC<ReportScreenProps> = ({
                 <View style={styles.dayItemLeft}>
                   <Text style={styles.dayDateText}>{day.date}</Text>
                   <Text style={styles.dayTotalText}>
-                    {hasData ? `${day.total} checks` : 'Sem dados'}
+                    {hasData ? `${day.total} verificações` : 'Sem dados'}
                   </Text>
                 </View>
 
@@ -131,7 +131,6 @@ export const ReportScreen: React.FC<ReportScreenProps> = ({
         </View>
       </View>
 
-      {/* Exportação */}
       <TouchableOpacity style={styles.exportButton} onPress={handleShare} activeOpacity={0.7}>
         <Text style={styles.exportButtonText}>Exportar Resumo para o Dentista</Text>
       </TouchableOpacity>
@@ -169,6 +168,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.colors.surfaceBorder,
     padding: theme.spacing.lg,
+    ...theme.shadow.card,
     gap: theme.spacing.sm,
   },
   cardSectionTitle: {
@@ -205,7 +205,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 6,
+    paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.surfaceSubtle,
   },
@@ -230,8 +230,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.colors.surfaceBorder,
     paddingVertical: 14,
-    borderRadius: theme.borderRadius.xs,
+    borderRadius: theme.borderRadius.sm,
     alignItems: 'center',
+    ...theme.shadow.card,
   },
   exportButtonText: {
     color: theme.colors.textPrimary,

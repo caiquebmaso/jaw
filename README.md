@@ -16,9 +16,11 @@ O **Jaw** foi criado para resolver uma dor real de quem sofre com apertamento di
 - Não depende de servidor remoto ou conexão com a internet.
 - Alarmes locais agendados diretamente no sistema operacional com prioridade máxima (`AlarmManager` no Android e `UNNotificationRequest` no iOS), imunes ao modo de economia de bateria agressivo (*Doze Mode*).
 
-### 3. Alertas Pseudo-Aleatórios (Anti-Habituação)
-- O cérebro humano se acostuma e ignora lembretes em horários fixos.
-- O Jaw distribui os alertas de forma inteligente e semi-aleatória dentro da sua janela ativa de trabalho/estudo (ex: 08:00 às 20:00).
+### 3. Tempo Totalmente Personalizável (Incluindo 1 min para testes)
+- O usuário define o intervalo entre as notificações:
+  - Presets rápidos: `1 min (teste)`, `5 min`, `15 min`, `30 min`, `45 min`, `60 min`.
+  - Campo de **Tempo Personalizado** para digitar qualquer valor (ex: 2 min, 10 min, etc.).
+- Botão explícito de **Iniciar Monitoramento** e **Pausar Sessão**, com contagem regressiva precisa na tela.
 
 ### 4. Guia Rápido de Alívio (15 segundos)
 - Ao registrar que estava apertando, o app oferece uma pausa tátil guiada de 15 segundos reforçando a postura fisiológica correta:

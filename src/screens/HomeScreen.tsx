@@ -5,12 +5,20 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
+  TextInput,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { theme } from '../constants/theme';
 import { SessionState, DaySummary, JawStatus } from '../types';
 
-const INTERVAL_PRESETS = [15, 30, 45, 60, 90, 120];
+const PRESET_OPTIONS = [
+  { label: '1 min (teste)', value: 1 },
+  { label: '5 min', value: 5 },
+  { label: '15 min', value: 15 },
+  { label: '30 min', value: 30 },
+  { label: '45 min', value: 45 },
+  { label: '60 min', value: 60 },
+];
 
 interface HomeScreenProps {
   session: SessionState;
@@ -28,24 +36,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onRecordStatus,
 }) => {
   const [selectedInterval, setSelectedInterval] = useState(session.intervalMinutes || 30);
+  const [customInput, setCustomInput] = useState('');
+  const [isCustomMode, setIsCustomMode] = useState(false);
   const [justRecorded, setJustRecorded] = useState(false);
-  const [countdownMinutes, setCountdownMinutes] = useState<number | null>(null);
+  const [secondsRemaining, setSecondsRemaining] = useState<number | null>(null);
 
-  // Calcula minutos restantes até a próxima notificação
+  // Contador de tempo até a próxima notificação
   useEffect(() => {
     if (!session.isActive || !session.nextNotificationAt) {
-      setCountdownMinutes(null);
+      setSecondsRemaining(null);
       return;
     }
 
     const updateTimer = () => {
       const diffMs = session.nextNotificationAt! - Date.now();
-      const mins = Math.max(0, Math.ceil(diffMs / (60 * 1000)));
-      setCountdownMinutes(mins);
+      const secs = Math.max(0, Math.floor(diffMs / 1000));
+      setSecondsRemaining(secs);
     };
 
     updateTimer();
-    const interval = setInterval(updateTimer, 15000);
+    const interval = setInterval(updateTimer, 1000);
     return () => clearInterval(interval);
   }, [session.isActive, session.nextNotificationAt]);
 
@@ -57,177 +67,217 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     );
     onRecordStatus(status);
     setJustRecorded(true);
-    setTimeout(() => setJustRecorded(false), 45000);
+    setTimeout(() => setJustRecorded(false), 30000);
+  };
+
+  const handleApplyCustom = () => {
+    const parsed = parseInt(customInput, 10);
+    if (!isNaN(parsed) && parsed > 0) {
+      setSelectedInterval(parsed);
+      Haptics.selectionAsync();
+    }
+  };
+
+  const formatCountdown = (totalSecs: number) => {
+    const mins = Math.floor(totalSecs / 60);
+    const secs = totalSecs % 60;
+    if (mins === 0) {
+      return `${secs}s`;
+    }
+    return `${mins}m ${String(secs).padStart(2, '0')}s`;
   };
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       {!session.isActive ? (
-        /* ESTADO 1: CONFIGURAÇÃO E INÍCIO DO MONITORAMENTO */
-        <View style={styles.section}>
-          <Text style={styles.sectionHeader}>Frequência de Monitoramento</Text>
-          <Text style={styles.sectionDescription}>
-            Escolha de quanto em quanto tempo o Jaw deve enviar uma notificação para você checar sua mandíbula.
+        /* ESTADO 1: CONFIGURAÇÃO DE TEMPO */
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Intervalo de Notificação</Text>
+          <Text style={styles.cardSubtitle}>
+            Defina de quanto em quanto tempo o Jaw deve lembrá-lo de checar a mandíbula.
           </Text>
 
-          {/* Seletor de Intervalo */}
+          {/* Presets Rápidos */}
           <View style={styles.presetsGrid}>
-            {INTERVAL_PRESETS.map((minutes) => {
-              const isSelected = selectedInterval === minutes;
+            {PRESET_OPTIONS.map((opt) => {
+              const isSelected = !isCustomMode && selectedInterval === opt.value;
               return (
                 <TouchableOpacity
-                  key={minutes}
+                  key={opt.value}
                   style={[styles.presetButton, isSelected && styles.presetButtonSelected]}
                   onPress={() => {
                     Haptics.selectionAsync();
-                    setSelectedInterval(minutes);
+                    setIsCustomMode(false);
+                    setSelectedInterval(opt.value);
                   }}
                   activeOpacity={0.7}
                 >
                   <Text style={[styles.presetText, isSelected && styles.presetTextSelected]}>
-                    {minutes < 60 ? `${minutes} min` : `${minutes / 60}h`}
+                    {opt.label}
                   </Text>
                 </TouchableOpacity>
               );
             })}
           </View>
 
-          <View style={styles.infoBox}>
-            <Text style={styles.infoBoxText}>
-              Os dentistas recomendam intervalos de 30 a 60 minutos para reeducar o hábito involuntário de apertar os dentes durante o trabalho ou foco.
-            </Text>
+          {/* Opção de Tempo Personalizado */}
+          <View style={styles.customContainer}>
+            <TouchableOpacity
+              style={[styles.customToggle, isCustomMode && styles.customToggleActive]}
+              onPress={() => {
+                Haptics.selectionAsync();
+                setIsCustomMode(true);
+              }}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.customToggleText, isCustomMode && styles.customToggleTextActive]}>
+                Tempo Personalizado
+              </Text>
+            </TouchableOpacity>
+
+            {isCustomMode && (
+              <View style={styles.customInputRow}>
+                <TextInput
+                  style={styles.customTextInput}
+                  placeholder="Ex: 2, 7, 20..."
+                  placeholderTextColor={theme.colors.textMuted}
+                  keyboardType="numeric"
+                  value={customInput}
+                  onChangeText={setCustomInput}
+                />
+                <Text style={styles.customInputUnit}>minutos</Text>
+                <TouchableOpacity
+                  style={styles.customApplyBtn}
+                  onPress={handleApplyCustom}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.customApplyBtnText}>Definir</Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
 
           {/* Botão de Iniciar */}
           <TouchableOpacity
-            style={styles.primaryActionButton}
+            style={styles.startButton}
             onPress={() => {
               Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
               onStartSession(selectedInterval);
             }}
             activeOpacity={0.8}
           >
-            <Text style={styles.primaryActionText}>
-              Iniciar Monitoramento ({selectedInterval} min)
+            <Text style={styles.startButtonText}>
+              Iniciar Monitoramento ({selectedInterval} {selectedInterval === 1 ? 'minuto' : 'minutos'})
             </Text>
           </TouchableOpacity>
         </View>
       ) : (
-        /* ESTADO 2: SESSÃO ATIVA (MONITORANDO) */
-        <View style={styles.section}>
-          {/* Card de Sessão em Andamento */}
-          <View style={styles.activeCard}>
-            <View style={styles.activeHeaderRow}>
-              <Text style={styles.activeStatusLabel}>MONITORAMENTO EM CURSO</Text>
-              <Text style={styles.activeIntervalLabel}>A cada {session.intervalMinutes}m</Text>
-            </View>
-
-            <View style={styles.timerBlock}>
-              <Text style={styles.timerValue}>
-                {countdownMinutes !== null && countdownMinutes > 0
-                  ? `~${countdownMinutes} min`
-                  : 'Em breve'}
-              </Text>
-              <Text style={styles.timerSubtitle}>
-                até a próxima notificação no seu celular
-              </Text>
-            </View>
-
-            <TouchableOpacity
-              style={styles.stopButton}
-              onPress={() => {
-                Haptics.selectionAsync();
-                onStopSession();
-              }}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.stopButtonText}>Pausar Monitoramento</Text>
-            </TouchableOpacity>
+        /* ESTADO 2: SESSÃO ATIVA */
+        <View style={styles.card}>
+          <View style={styles.activeHeader}>
+            <Text style={styles.activeTag}>MONITORAMENTO ATIVO</Text>
+            <Text style={styles.activeInterval}>A cada {session.intervalMinutes} min</Text>
           </View>
 
-          {/* Registro Voluntário / Anti-spam */}
-          <View style={styles.checkCard}>
-            <Text style={styles.checkTitle}>Checagem de Mandíbula</Text>
+          <View style={styles.timerDisplay}>
+            <Text style={styles.timerNumber}>
+              {secondsRemaining !== null ? formatCountdown(secondsRemaining) : '--'}
+            </Text>
+            <Text style={styles.timerLabel}>para a próxima notificação</Text>
+          </View>
 
-            {justRecorded || (session.lastLogAt && Date.now() - session.lastLogAt < 45000) ? (
-              <View style={styles.recordedFeedbackBox}>
-                <Text style={styles.recordedFeedbackTitle}>
-                  Registro confirmado
-                </Text>
-                <Text style={styles.recordedFeedbackSub}>
-                  Você acabou de responder. Mantenha os dentes desencostados e aguarde o próximo alerta.
+          {/* Área de Resposta / Anti-Spam */}
+          <View style={styles.actionSection}>
+            {justRecorded || (session.lastLogAt && Date.now() - session.lastLogAt < 30000) ? (
+              <View style={styles.feedbackBox}>
+                <Text style={styles.feedbackTitle}>Resposta registrada</Text>
+                <Text style={styles.feedbackSub}>
+                  Mantenha a mandíbula relaxada. O próximo alerta chegará no tempo programado.
                 </Text>
               </View>
             ) : (
-              <>
-                <Text style={styles.checkSubtitle}>
-                  Sentiu tensão muscular agora ou quer responder antes da notificação?
+              <View style={styles.responseButtonsContainer}>
+                <Text style={styles.responsePrompt}>
+                  Como estão seus dentes neste momento?
                 </Text>
 
-                <View style={styles.actionButtonsRow}>
+                <View style={styles.buttonsRow}>
                   <TouchableOpacity
-                    style={[styles.statusButton, styles.statusButtonClenching]}
+                    style={[styles.answerButton, styles.answerButtonClenching]}
                     onPress={() => handleRecord('clenching')}
                     activeOpacity={0.7}
                   >
-                    <Text style={styles.statusButtonTextClenching}>Estou Apertando</Text>
-                    <Text style={styles.statusButtonHint}>Dentes em contato</Text>
+                    <Text style={styles.answerTextClenching}>Apertando</Text>
+                    <Text style={styles.answerSubText}>Dentes encostados</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
-                    style={[styles.statusButton, styles.statusButtonRelaxed]}
+                    style={[styles.answerButton, styles.answerButtonRelaxed]}
                     onPress={() => handleRecord('relaxed')}
                     activeOpacity={0.7}
                   >
-                    <Text style={styles.statusButtonTextRelaxed}>Desencostados</Text>
-                    <Text style={styles.statusButtonHint}>Espaço livre na boca</Text>
+                    <Text style={styles.answerTextRelaxed}>Desencostados</Text>
+                    <Text style={styles.answerSubText}>Espaço livre</Text>
                   </TouchableOpacity>
                 </View>
-              </>
+              </View>
             )}
           </View>
+
+          {/* Botão de Pausar */}
+          <TouchableOpacity
+            style={styles.pauseButton}
+            onPress={() => {
+              Haptics.selectionAsync();
+              onStopSession();
+            }}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.pauseButtonText}>Pausar Sessão</Text>
+          </TouchableOpacity>
         </View>
       )}
 
-      {/* Resumo do Dia */}
-      <View style={styles.summaryContainer}>
-        <View style={styles.summaryHeaderRow}>
-          <Text style={styles.summaryTitle}>Atividade de Hoje</Text>
-          <Text style={styles.summaryTotalCount}>
-            {todaySummary.total} {todaySummary.total === 1 ? 'registro' : 'registros'}
+      {/* Resumo de Hoje */}
+      <View style={styles.card}>
+        <View style={styles.summaryTop}>
+          <Text style={styles.summaryTitle}>Resumo do Dia</Text>
+          <Text style={styles.summaryCount}>
+            {todaySummary.total} {todaySummary.total === 1 ? 'verificação' : 'verificações'}
           </Text>
         </View>
 
         {todaySummary.total > 0 ? (
-          <View style={styles.ratioBarContainer}>
-            <View style={styles.ratioBarTrack}>
+          <View style={styles.barBlock}>
+            <View style={styles.barTrack}>
               <View
                 style={[
-                  styles.ratioBarRelaxed,
+                  styles.barFill,
                   { width: `${todaySummary.relaxedPercentage}%` },
                 ]}
               />
             </View>
-            <View style={styles.ratioStatsRow}>
-              <Text style={styles.ratioTextRelaxed}>
+            <View style={styles.barLabelsRow}>
+              <Text style={styles.barLabelRelaxed}>
                 {todaySummary.relaxedPercentage}% desencostados ({todaySummary.relaxedCount})
               </Text>
-              <Text style={styles.ratioTextClenching}>
+              <Text style={styles.barLabelClenching}>
                 {todaySummary.clenchingPercentage}% apertando ({todaySummary.clenchingCount})
               </Text>
             </View>
           </View>
         ) : (
-          <Text style={styles.emptySummaryText}>
-            Nenhuma verificação feita hoje. Inicie o monitoramento para começar.
+          <Text style={styles.emptyText}>
+            Nenhuma resposta hoje. Inicie o monitoramento para começar.
           </Text>
         )}
       </View>
 
-      {/* Postura de Referência */}
-      <View style={styles.postureNote}>
-        <Text style={styles.postureNoteText}>
-          Fisiologia oral: dentes só devem se tocar na mastigação ou deglutição. Em repouso, lábios ficam selados sem força e dentes afastados por 2 a 4 milímetros.
+      {/* Lembrete Postural Discreto */}
+      <View style={styles.postureContainer}>
+        <Text style={styles.postureTitle}>Posição de Repouso</Text>
+        <Text style={styles.postureText}>
+          Dentes nunca devem se tocar fora da mastigação. Mantenha 2 a 4 milímetros de espaço livre, lábios selados sem força e a ponta da língua relaxada no céu da boca.
         </Text>
       </View>
     </ScrollView>
@@ -242,21 +292,27 @@ const styles = StyleSheet.create({
   content: {
     padding: theme.spacing.lg,
     paddingBottom: theme.spacing.xxl,
-    gap: theme.spacing.xl,
+    gap: theme.spacing.lg,
   },
-  section: {
+  card: {
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.borderRadius.md,
+    borderWidth: 1,
+    borderColor: theme.colors.surfaceBorder,
+    padding: theme.spacing.lg,
+    ...theme.shadow.card,
     gap: theme.spacing.md,
   },
-  sectionHeader: {
+  cardTitle: {
     color: theme.colors.textPrimary,
     fontSize: 18,
     fontWeight: '700',
     letterSpacing: -0.3,
   },
-  sectionDescription: {
+  cardSubtitle: {
     color: theme.colors.textSecondary,
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 18,
     marginTop: -4,
   },
   presetsGrid: {
@@ -266,11 +322,11 @@ const styles = StyleSheet.create({
     marginTop: theme.spacing.xs,
   },
   presetButton: {
-    flexBasis: '31%',
-    backgroundColor: theme.colors.surface,
+    flexBasis: '48%',
+    backgroundColor: theme.colors.surfaceSubtle,
     borderWidth: 1,
     borderColor: theme.colors.surfaceBorder,
-    paddingVertical: 14,
+    paddingVertical: 12,
     alignItems: 'center',
     borderRadius: theme.borderRadius.sm,
   },
@@ -280,170 +336,188 @@ const styles = StyleSheet.create({
   },
   presetText: {
     color: theme.colors.textSecondary,
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
   },
   presetTextSelected: {
     color: theme.colors.actionPrimaryText,
     fontWeight: '700',
   },
-  infoBox: {
+  customContainer: {
+    gap: theme.spacing.sm,
+  },
+  customToggle: {
     backgroundColor: theme.colors.surfaceSubtle,
-    borderLeftWidth: 2,
-    borderLeftColor: theme.colors.surfaceBorder,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.sm,
-    borderRadius: theme.borderRadius.xs,
-  },
-  infoBoxText: {
-    color: theme.colors.textMuted,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  primaryActionButton: {
-    backgroundColor: theme.colors.actionPrimary,
-    paddingVertical: 16,
+    borderWidth: 1,
+    borderColor: theme.colors.surfaceBorder,
+    paddingVertical: 10,
+    alignItems: 'center',
     borderRadius: theme.borderRadius.sm,
-    alignItems: 'center',
-    marginTop: theme.spacing.sm,
   },
-  primaryActionText: {
-    color: theme.colors.actionPrimaryText,
-    fontSize: 15,
-    fontWeight: '700',
+  customToggleActive: {
+    borderColor: theme.colors.actionPrimary,
   },
-  activeCard: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.md,
-    borderWidth: 1,
-    borderColor: theme.colors.surfaceBorder,
-    padding: theme.spacing.lg,
-    gap: theme.spacing.md,
-  },
-  activeHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  activeStatusLabel: {
-    color: theme.colors.relaxed,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.8,
-  },
-  activeIntervalLabel: {
-    color: theme.colors.textMuted,
-    fontSize: 12,
-  },
-  timerBlock: {
-    alignItems: 'center',
-    paddingVertical: theme.spacing.sm,
-  },
-  timerValue: {
-    color: theme.colors.textPrimary,
-    fontSize: 32,
-    fontWeight: '800',
-    letterSpacing: -1,
-  },
-  timerSubtitle: {
-    color: theme.colors.textMuted,
-    fontSize: 13,
-    marginTop: 4,
-  },
-  stopButton: {
-    backgroundColor: theme.colors.surfaceSubtle,
-    borderWidth: 1,
-    borderColor: theme.colors.surfaceBorder,
-    paddingVertical: 12,
-    borderRadius: theme.borderRadius.xs,
-    alignItems: 'center',
-  },
-  stopButtonText: {
+  customToggleText: {
     color: theme.colors.textSecondary,
     fontSize: 13,
     fontWeight: '600',
   },
-  checkCard: {
+  customToggleTextActive: {
+    color: theme.colors.textPrimary,
+  },
+  customInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+  },
+  customTextInput: {
+    flex: 1,
     backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.md,
     borderWidth: 1,
     borderColor: theme.colors.surfaceBorder,
-    padding: theme.spacing.lg,
-    gap: theme.spacing.md,
-  },
-  checkTitle: {
+    borderRadius: theme.borderRadius.sm,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: 10,
+    fontSize: 14,
     color: theme.colors.textPrimary,
-    fontSize: 15,
-    fontWeight: '700',
   },
-  checkSubtitle: {
+  customInputUnit: {
     color: theme.colors.textSecondary,
     fontSize: 13,
-    lineHeight: 18,
-    marginTop: -4,
   },
-  actionButtonsRow: {
+  customApplyBtn: {
+    backgroundColor: theme.colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: theme.colors.surfaceBorder,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: 10,
+    borderRadius: theme.borderRadius.sm,
+  },
+  customApplyBtnText: {
+    color: theme.colors.textPrimary,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  startButton: {
+    backgroundColor: theme.colors.actionPrimary,
+    paddingVertical: 15,
+    borderRadius: theme.borderRadius.sm,
+    alignItems: 'center',
+    marginTop: theme.spacing.xs,
+  },
+  startButtonText: {
+    color: theme.colors.actionPrimaryText,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  activeHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  activeTag: {
+    color: theme.colors.relaxed,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+  },
+  activeInterval: {
+    color: theme.colors.textMuted,
+    fontSize: 12,
+  },
+  timerDisplay: {
+    alignItems: 'center',
+    paddingVertical: theme.spacing.md,
+  },
+  timerNumber: {
+    color: theme.colors.textPrimary,
+    fontSize: 36,
+    fontWeight: '800',
+    letterSpacing: -1,
+  },
+  timerLabel: {
+    color: theme.colors.textMuted,
+    fontSize: 13,
+    marginTop: 2,
+  },
+  actionSection: {
+    gap: theme.spacing.sm,
+  },
+  responsePrompt: {
+    color: theme.colors.textPrimary,
+    fontSize: 14,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  responseButtonsContainer: {
+    gap: theme.spacing.sm,
+  },
+  buttonsRow: {
     flexDirection: 'row',
     gap: theme.spacing.md,
   },
-  statusButton: {
+  answerButton: {
     flex: 1,
-    paddingVertical: 16,
-    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: 14,
     borderRadius: theme.borderRadius.sm,
     borderWidth: 1,
     alignItems: 'center',
   },
-  statusButtonClenching: {
+  answerButtonClenching: {
     backgroundColor: theme.colors.clenchingSurface,
     borderColor: theme.colors.clenchingBorder,
   },
-  statusButtonRelaxed: {
+  answerButtonRelaxed: {
     backgroundColor: theme.colors.relaxedSurface,
     borderColor: theme.colors.relaxedBorder,
   },
-  statusButtonTextClenching: {
+  answerTextClenching: {
     color: theme.colors.clenching,
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
   },
-  statusButtonTextRelaxed: {
+  answerTextRelaxed: {
     color: theme.colors.relaxed,
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
   },
-  statusButtonHint: {
+  answerSubText: {
     color: theme.colors.textMuted,
     fontSize: 11,
     marginTop: 2,
   },
-  recordedFeedbackBox: {
-    backgroundColor: theme.colors.surfaceSubtle,
-    padding: theme.spacing.md,
-    borderRadius: theme.borderRadius.xs,
+  feedbackBox: {
+    backgroundColor: theme.colors.relaxedSurface,
     borderWidth: 1,
-    borderColor: theme.colors.surfaceBorder,
+    borderColor: theme.colors.relaxedBorder,
+    padding: theme.spacing.md,
+    borderRadius: theme.borderRadius.sm,
   },
-  recordedFeedbackTitle: {
+  feedbackTitle: {
     color: theme.colors.relaxed,
     fontSize: 13,
     fontWeight: '700',
   },
-  recordedFeedbackSub: {
+  feedbackSub: {
     color: theme.colors.textSecondary,
     fontSize: 12,
     lineHeight: 18,
     marginTop: 2,
   },
-  summaryContainer: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.md,
+  pauseButton: {
+    backgroundColor: theme.colors.surfaceSubtle,
     borderWidth: 1,
     borderColor: theme.colors.surfaceBorder,
-    padding: theme.spacing.lg,
-    gap: theme.spacing.md,
+    paddingVertical: 12,
+    borderRadius: theme.borderRadius.sm,
+    alignItems: 'center',
   },
-  summaryHeaderRow: {
+  pauseButtonText: {
+    color: theme.colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  summaryTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -453,49 +527,57 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
-  summaryTotalCount: {
+  summaryCount: {
     color: theme.colors.textMuted,
     fontSize: 12,
   },
-  ratioBarContainer: {
+  barBlock: {
     gap: theme.spacing.sm,
   },
-  ratioBarTrack: {
+  barTrack: {
     height: 6,
-    backgroundColor: theme.colors.clenching,
+    backgroundColor: theme.colors.clenchingBorder,
     borderRadius: 3,
     overflow: 'hidden',
   },
-  ratioBarRelaxed: {
+  barFill: {
     height: '100%',
     backgroundColor: theme.colors.relaxed,
   },
-  ratioStatsRow: {
+  barLabelsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
   },
-  ratioTextRelaxed: {
+  barLabelRelaxed: {
     color: theme.colors.relaxed,
     fontSize: 12,
     fontWeight: '600',
   },
-  ratioTextClenching: {
+  barLabelClenching: {
     color: theme.colors.clenching,
     fontSize: 12,
     fontWeight: '600',
   },
-  emptySummaryText: {
+  emptyText: {
     color: theme.colors.textMuted,
     fontSize: 12,
-    lineHeight: 16,
   },
-  postureNote: {
-    paddingHorizontal: theme.spacing.xs,
+  postureContainer: {
+    backgroundColor: theme.colors.surfaceSubtle,
+    borderRadius: theme.borderRadius.sm,
+    padding: theme.spacing.md,
+    borderWidth: 1,
+    borderColor: theme.colors.surfaceBorder,
+    gap: 4,
   },
-  postureNoteText: {
-    color: theme.colors.textMuted,
-    fontSize: 11,
-    lineHeight: 16,
-    textAlign: 'center',
+  postureTitle: {
+    color: theme.colors.textPrimary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  postureText: {
+    color: theme.colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 18,
   },
 });
