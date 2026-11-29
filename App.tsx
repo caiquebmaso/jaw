@@ -1,13 +1,11 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
   StyleSheet,
-  SafeAreaView,
   View,
   Text,
-  Platform,
-  StatusBar as RNStatusBar,
   AppState,
 } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
 
@@ -280,9 +278,11 @@ export default function App() {
 
   if (!isReady) {
     return (
-      <SafeAreaView style={styles.loadingContainer}>
-        <Text style={styles.loadingText}>JAW</Text>
-      </SafeAreaView>
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.loadingContainer}>
+          <Text style={styles.loadingText}>JAW</Text>
+        </SafeAreaView>
+      </SafeAreaProvider>
     );
   }
 
@@ -290,18 +290,21 @@ export default function App() {
   if (!config.hasCompletedOnboarding) {
     return (
       <ErrorBoundary>
-        <SafeAreaView style={styles.safeArea}>
-          <StatusBar style="dark" />
-          <OnboardingScreen onComplete={handleCompleteOnboarding} />
-        </SafeAreaView>
+        <SafeAreaProvider>
+          <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
+            <StatusBar style="dark" />
+            <OnboardingScreen onComplete={handleCompleteOnboarding} />
+          </SafeAreaView>
+        </SafeAreaProvider>
       </ErrorBoundary>
     );
   }
 
   return (
     <ErrorBoundary>
-      <SafeAreaView style={styles.safeArea}>
-        <StatusBar style="dark" />
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+          <StatusBar style="dark" />
 
         {/* Topo Minimalista Global */}
         <View style={styles.topHeader}>
@@ -363,7 +366,8 @@ export default function App() {
           onClose={() => setQuickCheckVisible(false)}
           onSubmitVote={handleSubmitVote}
         />
-      </SafeAreaView>
+        </SafeAreaView>
+      </SafeAreaProvider>
     </ErrorBoundary>
   );
 }
@@ -384,7 +388,6 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: theme.colors.background,
-    paddingTop: Platform.OS === 'android' ? RNStatusBar.currentHeight : 0,
   },
   topHeader: {
     flexDirection: 'row',

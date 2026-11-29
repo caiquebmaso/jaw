@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CheckCircle2, AlertTriangle, AlertOctagon, X } from 'lucide-react-native';
 import { theme } from '../constants/theme';
 import { JawStatus, JawTrigger } from '../types';
@@ -30,6 +31,7 @@ export const QuickCheckModal: React.FC<QuickCheckModalProps> = ({
   onClose,
   onSubmitVote,
 }) => {
+  const insets = useSafeAreaInsets();
   const [selectedTensionStatus, setSelectedTensionStatus] = useState<JawStatus | null>(null);
 
   useEffect(() => {
@@ -57,10 +59,12 @@ export const QuickCheckModal: React.FC<QuickCheckModalProps> = ({
     onClose();
   };
 
+  const sheetPaddingBottom = Math.max(theme.spacing.xl, insets.bottom + 16);
+
   return (
     <Modal visible={visible} transparent animationType="slide">
       <View style={styles.overlay}>
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { paddingBottom: sheetPaddingBottom }]}>
           <View style={styles.header}>
             <Text style={styles.title}>
               {selectedTensionStatus ? 'Qual o contexto agora?' : 'Check-in da Mandíbula'}

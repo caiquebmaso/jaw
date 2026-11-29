@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Activity, BarChart2, Wind, SlidersHorizontal } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { theme } from '../constants/theme';
 
 export type MainTab = 'dashboard' | 'analytics' | 'relief' | 'settings';
@@ -15,6 +16,9 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({
   currentTab,
   onSelectTab,
 }) => {
+  const insets = useSafeAreaInsets();
+  const bottomPadding = Math.max(14, insets.bottom + 8);
+
   const tabs: { id: MainTab; label: string; Icon: any }[] = [
     { id: 'dashboard', label: 'Painel', Icon: Activity },
     { id: 'analytics', label: 'Análise', Icon: BarChart2 },
@@ -23,7 +27,7 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({
   ];
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingBottom: bottomPadding }]}>
       {tabs.map(({ id, label, Icon }) => {
         const isActive = currentTab === id;
         const color = isActive ? theme.colors.textPrimary : theme.colors.textMuted;
