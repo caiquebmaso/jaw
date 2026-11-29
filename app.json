@@ -7,9 +7,6 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "splash": {
-      "backgroundColor": "#F8FAFC"
-    },
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.caique.jaw",

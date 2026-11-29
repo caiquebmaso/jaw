@@ -8,16 +8,20 @@ export const ACTION_RELAXED = 'STATE_RELAXED';
 export const ACTION_TOUCHING = 'STATE_TOUCHING';
 export const ACTION_CLENCHING = 'STATE_CLENCHING';
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-    shouldShowBanner: true,
-    shouldShowList: true,
-    priority: Notifications.AndroidNotificationPriority.MAX,
-  }),
-});
+try {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowAlert: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+      shouldShowBanner: true,
+      shouldShowList: true,
+      priority: Notifications.AndroidNotificationPriority.MAX,
+    }),
+  });
+} catch (e) {
+  console.warn('Erro ao inicializar setNotificationHandler:', e);
+}
 
 export async function checkNotificationPermissionAsync(): Promise<boolean> {
   try {

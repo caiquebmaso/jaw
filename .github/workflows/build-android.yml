@@ -40,6 +40,7 @@ jobs:
           sed -i 's/android.enableMinifyInReleaseBuilds=true/android.enableMinifyInReleaseBuilds=false/g' android/gradle.properties || true
           printf "\nandroid.enableShrinkResourcesInReleaseBuilds=false\n" >> android/gradle.properties
           cat << 'EOF' >> android/app/proguard-rules.pro
+
           -keep class expo.modules.** { *; }
           -keep interface expo.modules.** { *; }
           -keep class com.facebook.react.** { *; }
@@ -50,25 +51,29 @@ jobs:
           -keep class com.horcrux.svg.** { *; }
           EOF
 
-      - name: Build Android Release APK (No Minification)
+      - name: Build Android Release and Debug APKs
         working-directory: android
-        run: ./gradlew assembleRelease -Pandroid.enableMinifyInReleaseBuilds=false -Pandroid.enableShrinkResourcesInReleaseBuilds=false -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --no-daemon
+        run: ./gradlew assembleRelease assembleDebug -PbundleInDebug=true -Pandroid.enableMinifyInReleaseBuilds=false -Pandroid.enableShrinkResourcesInReleaseBuilds=false -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --no-daemon
 
-      - name: Rename APK
-        run: cp android/app/build/outputs/apk/release/app-release.apk jaw-android.apk
+      - name: Rename APKs
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk jaw-android.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk jaw-android-debug.apk
 
-      - name: Upload APK Artifact
+      - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: jaw-android-apk
-          path: jaw-android.apk
+          name: jaw-apks
+          path: |
+            jaw-android.apk
+            jaw-android-debug.apk
 
-      - name: Publish APK to GitHub Releases
+      - name: Publish APKs to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release delete latest-apk --yes || true
           git push origin :refs/tags/latest-apk || true
-          gh release create latest-apk jaw-android.apk \
+          gh release create latest-apk jaw-android.apk jaw-android-debug.apk \
             --title "Jaw Android APK (Última Versão)" \
-            --notes "APK nativo compilado sem minificação agressiva do R8, com ErrorBoundary e suporte completo a notificações interativas."
+            --notes "APKs nativos Standalone (Release e Debug) sem conflito de fontes/splash, sem minificação agressiva do R8 e com ErrorBoundary ativo."
