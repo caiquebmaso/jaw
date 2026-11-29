@@ -1,12 +1,71 @@
 import * as Notifications from 'expo-notifications';
+import * as TaskManager from 'expo-task-manager';
 import { Platform, Linking } from 'react-native';
 import { UserConfig, JawStatus } from '../types';
-import { recordCheck, getActiveSession } from './storage';
+import {
+  recordCheck,
+  getActiveSession,
+  getUserConfig,
+  isNotificationHandled,
+  markNotificationHandled,
+} from './storage';
 
 export const JAW_CATEGORY_ID = 'JAW_CHECK_CATEGORY';
 export const ACTION_RELAXED = 'STATE_RELAXED';
 export const ACTION_TOUCHING = 'STATE_TOUCHING';
 export const ACTION_CLENCHING = 'STATE_CLENCHING';
+export const BACKGROUND_NOTIFICATION_TASK = 'JAW_BACKGROUND_NOTIFICATION_TASK';
+
+// Define a tarefa de execução em segundo plano para o Android
+TaskManager.defineTask(BACKGROUND_NOTIFICATION_TASK, async ({ data, error }) => {
+  if (error) {
+    console.error('Erro na tarefa em background do Jaw:', error);
+    return;
+  }
+
+  if (data) {
+    const payload = data as any;
+    const actionId = payload.actionIdentifier;
+    const notification = payload.notification;
+    const notifId = notification?.request?.identifier || `notif_${notification?.date || Date.now()}`;
+    const responseKey = `${notifId}_${actionId}`;
+
+    // 1. SEMPRE dispensa a notificação da barra imediatamente
+    try {
+      if (notification?.request?.identifier) {
+        await Notifications.dismissNotificationAsync(notification.request.identifier);
+      } else {
+        await Notifications.dismissAllNotificationsAsync();
+      }
+    } catch (e) {
+      console.warn('Erro ao dispensar notificação no background:', e);
+    }
+
+    const alreadyHandled = await isNotificationHandled(responseKey);
+    if (alreadyHandled) return;
+    await markNotificationHandled(responseKey);
+
+    // 2. Se for clique em botão de ação clínica, registra o voto direto no banco
+    let votedStatus: JawStatus | null = null;
+    if (actionId === ACTION_RELAXED) votedStatus = 'relaxed';
+    else if (actionId === ACTION_TOUCHING) votedStatus = 'touching';
+    else if (actionId === ACTION_CLENCHING) votedStatus = 'clenching';
+
+    if (votedStatus) {
+      await recordCheck(votedStatus, 'notification_action');
+      const active = await getActiveSession();
+      const config = await getUserConfig();
+      if (active) {
+        await scheduleNextSessionNotification(active.intervalMinutes, config);
+      }
+    }
+  }
+});
+
+// Registra a task em segundo plano no escopo do módulo
+Notifications.registerTaskAsync(BACKGROUND_NOTIFICATION_TASK).catch((err) => {
+  console.warn('Erro ao registrar JAW_BACKGROUND_NOTIFICATION_TASK:', err);
+});
 
 try {
   Notifications.setNotificationHandler({
@@ -167,6 +226,22 @@ export function registerNotificationListener(
 ): Notifications.EventSubscription {
   return Notifications.addNotificationResponseReceivedListener(async (response) => {
     const actionId = response.actionIdentifier;
+    const notifId = response.notification?.request?.identifier || `notif_${response.notification?.date || Date.now()}`;
+    const responseKey = `${notifId}_${actionId}`;
+
+    // SEMPRE dispensa a notificação da barra imediatamente
+    try {
+      if (response.notification?.request?.identifier) {
+        await Notifications.dismissNotificationAsync(response.notification.request.identifier);
+      }
+      await Notifications.dismissAllNotificationsAsync();
+    } catch (e) {
+      console.warn('Erro ao dispensar notificação no listener:', e);
+    }
+
+    const alreadyHandled = await isNotificationHandled(responseKey);
+    if (alreadyHandled) return;
+    await markNotificationHandled(responseKey);
 
     let votedStatus: JawStatus | null = null;
     if (actionId === ACTION_RELAXED) votedStatus = 'relaxed';

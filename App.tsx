@@ -36,6 +36,8 @@ import {
   getTodayPainCheck,
   savePainCheck,
   clearAllData,
+  isNotificationHandled,
+  markNotificationHandled,
   DEFAULT_CONFIG,
 } from './src/services/storage';
 import {
@@ -45,6 +47,9 @@ import {
   scheduleNextSessionNotification,
   cancelAllSessionNotifications,
   registerNotificationListener,
+  ACTION_RELAXED,
+  ACTION_TOUCHING,
+  ACTION_CLENCHING,
 } from './src/services/notifications';
 
 import { BottomTabBar, MainTab } from './src/components/BottomTabBar';
@@ -133,8 +138,34 @@ export default function App() {
         const lastResponse = await Notifications.getLastNotificationResponseAsync();
         if (lastResponse) {
           const actionId = lastResponse.actionIdentifier;
-          if (actionId === Notifications.DEFAULT_ACTION_IDENTIFIER) {
-            setQuickCheckVisible(true);
+          const notifId = lastResponse.notification?.request?.identifier || `notif_${lastResponse.notification?.date || Date.now()}`;
+          const responseKey = `${notifId}_${actionId}`;
+
+          // Limpa as notificações pendentes na barra ao abrir o app
+          try {
+            await Notifications.dismissAllNotificationsAsync();
+          } catch {}
+
+          const alreadyHandled = await isNotificationHandled(responseKey);
+          if (!alreadyHandled) {
+            await markNotificationHandled(responseKey);
+
+            let votedStatus: JawStatus | null = null;
+            if (actionId === ACTION_RELAXED) votedStatus = 'relaxed';
+            else if (actionId === ACTION_TOUCHING) votedStatus = 'touching';
+            else if (actionId === ACTION_CLENCHING) votedStatus = 'clenching';
+
+            if (votedStatus) {
+              await recordCheck(votedStatus, 'notification_action');
+              const active = await getActiveSession();
+              if (active) {
+                await scheduleNextSessionNotification(active.intervalMinutes, latestConfig);
+              }
+              await loadAllData();
+            } else if (actionId === Notifications.DEFAULT_ACTION_IDENTIFIER) {
+              // Somente abre o modal de check-in se o usuário tocou no corpo da notificação
+              setQuickCheckVisible(true);
+            }
           }
         }
 

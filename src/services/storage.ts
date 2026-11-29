@@ -17,6 +17,7 @@ const KEY_ACTIVE_SESSION = '@jaw_active_session_v4';
 const KEY_FINISHED_SESSIONS = '@jaw_finished_sessions_v4';
 const KEY_LOGS = '@jaw_logs_v4';
 const KEY_PAIN = '@jaw_pain_v4';
+const KEY_HANDLED_NOTIFICATIONS = '@jaw_handled_notifications_v1';
 
 export const DEFAULT_CONFIG: UserConfig = {
   hasCompletedOnboarding: false,
@@ -311,5 +312,33 @@ export async function clearAllData(): Promise<void> {
     KEY_FINISHED_SESSIONS,
     KEY_LOGS,
     KEY_PAIN,
+    KEY_HANDLED_NOTIFICATIONS,
   ]);
+}
+
+export async function isNotificationHandled(id: string): Promise<boolean> {
+  try {
+    const raw = await AsyncStorage.getItem(KEY_HANDLED_NOTIFICATIONS);
+    if (!raw) return false;
+    const list: string[] = JSON.parse(raw);
+    return list.includes(id);
+  } catch {
+    return false;
+  }
+}
+
+export async function markNotificationHandled(id: string): Promise<void> {
+  try {
+    const raw = await AsyncStorage.getItem(KEY_HANDLED_NOTIFICATIONS);
+    const list: string[] = raw ? JSON.parse(raw) : [];
+    if (!list.includes(id)) {
+      list.push(id);
+      if (list.length > 50) {
+        list.splice(0, list.length - 50);
+      }
+      await AsyncStorage.setItem(KEY_HANDLED_NOTIFICATIONS, JSON.stringify(list));
+    }
+  } catch (err) {
+    console.warn('Erro ao salvar notificação tratada:', err);
+  }
 }

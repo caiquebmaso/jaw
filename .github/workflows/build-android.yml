@@ -51,29 +51,25 @@ jobs:
           -keep class com.horcrux.svg.** { *; }
           EOF
 
-      - name: Build Android Release and Debug APKs
+      - name: Build Android Release APK (No Minification)
         working-directory: android
-        run: ./gradlew assembleRelease assembleDebug -PbundleInDebug=true -Pandroid.enableMinifyInReleaseBuilds=false -Pandroid.enableShrinkResourcesInReleaseBuilds=false -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --no-daemon
+        run: ./gradlew assembleRelease -Pandroid.enableMinifyInReleaseBuilds=false -Pandroid.enableShrinkResourcesInReleaseBuilds=false -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --no-daemon
 
-      - name: Rename APKs
-        run: |
-          cp android/app/build/outputs/apk/release/app-release.apk jaw-android.apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk jaw-android-debug.apk
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk jaw-android.apk
 
-      - name: Upload APK Artifacts
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: jaw-apks
-          path: |
-            jaw-android.apk
-            jaw-android-debug.apk
+          name: jaw-android-apk
+          path: jaw-android.apk
 
-      - name: Publish APKs to GitHub Releases
+      - name: Publish APK to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release delete latest-apk --yes || true
           git push origin :refs/tags/latest-apk || true
-          gh release create latest-apk jaw-android.apk jaw-android-debug.apk \
+          gh release create latest-apk jaw-android.apk \
             --title "Jaw Android APK (Última Versão)" \
-            --notes "APKs nativos Standalone (Release e Debug) sem conflito de fontes/splash, sem minificação agressiva do R8 e com ErrorBoundary ativo."
+            --notes "APK nativo com background task runner, descarte automático de notificações e gravação direta dos votos das ações clínicas."
