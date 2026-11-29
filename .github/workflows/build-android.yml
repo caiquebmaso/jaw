@@ -35,9 +35,24 @@ jobs:
       - name: Expo Prebuild (Android)
         run: npx expo prebuild --platform android --no-install
 
-      - name: Build Android Release APK
+      - name: Configure Android Build Properties
+        run: |
+          sed -i 's/android.enableMinifyInReleaseBuilds=true/android.enableMinifyInReleaseBuilds=false/g' android/gradle.properties || true
+          echo "android.enableShrinkResourcesInReleaseBuilds=false" >> android/gradle.properties
+          cat << 'EOF' >> android/app/proguard-rules.pro
+          -keep class expo.modules.** { *; }
+          -keep interface expo.modules.** { *; }
+          -keep class com.facebook.react.** { *; }
+          -keep interface com.facebook.react.** { *; }
+          -keep class com.facebook.jni.** { *; }
+          -keepclasseswithmembernames class * { native <methods>; }
+          -keep class com.reactnativecommunity.asyncstorage.** { *; }
+          -keep class com.horcrux.svg.** { *; }
+          EOF
+
+      - name: Build Android Release APK (No Minification)
         working-directory: android
-        run: ./gradlew assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --no-daemon
+        run: ./gradlew assembleRelease -Pandroid.enableMinifyInReleaseBuilds=false -Pandroid.enableShrinkResourcesInReleaseBuilds=false -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --no-daemon
 
       - name: Rename APK
         run: cp android/app/build/outputs/apk/release/app-release.apk jaw-android.apk
@@ -56,4 +71,4 @@ jobs:
           git push origin :refs/tags/latest-apk || true
           gh release create latest-apk jaw-android.apk \
             --title "Jaw Android APK (Última Versão)" \
-            --notes "APK nativo compilado automaticamente. Baixe o jaw-android.apk e instale no seu celular Android."
+            --notes "APK nativo compilado sem minificação agressiva do R8, com ErrorBoundary e suporte completo a notificações interativas."

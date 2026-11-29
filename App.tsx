@@ -49,6 +49,7 @@ import {
 
 import { BottomTabBar, MainTab } from './src/components/BottomTabBar';
 import { QuickCheckModal } from './src/components/QuickCheckModal';
+import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { OnboardingScreen } from './src/screens/OnboardingScreen';
 import { DashboardScreen } from './src/screens/DashboardScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
@@ -110,33 +111,46 @@ export default function App() {
     let subscription: { remove: () => void } | null = null;
 
     async function bootstrap() {
-      const granted = await configureNotificationsAsync();
-      setHasPermission(granted);
-
-      await loadAllData();
-      setIsReady(true);
-
-      const latestConfig = await getUserConfig();
-      
-      // Verifica se o app foi aberto pelo toque em uma notificação (cold-start)
-      const lastResponse = await Notifications.getLastNotificationResponseAsync();
-      if (lastResponse) {
-        const actionId = lastResponse.actionIdentifier;
-        if (actionId === Notifications.DEFAULT_ACTION_IDENTIFIER) {
-          setQuickCheckVisible(true);
-        }
+      try {
+        const granted = await configureNotificationsAsync();
+        setHasPermission(granted);
+      } catch (err) {
+        console.warn('Erro ao configurar notificações no bootstrap:', err);
       }
 
-      subscription = registerNotificationListener(
-        () => {
-          loadAllData();
-        },
-        () => {
-          // Quando usuário toca na notificação, abre QuickCheckModal instantâneo
-          setQuickCheckVisible(true);
-        },
-        latestConfig
-      );
+      try {
+        await loadAllData();
+      } catch (err) {
+        console.warn('Erro ao carregar dados no bootstrap:', err);
+      }
+
+      setIsReady(true);
+
+      try {
+        const latestConfig = await getUserConfig();
+        
+        // Verifica se o app foi aberto pelo toque em uma notificação (cold-start)
+        const lastResponse = await Notifications.getLastNotificationResponseAsync();
+        if (lastResponse) {
+          const actionId = lastResponse.actionIdentifier;
+          if (actionId === Notifications.DEFAULT_ACTION_IDENTIFIER) {
+            setQuickCheckVisible(true);
+          }
+        }
+
+        subscription = registerNotificationListener(
+          () => {
+            loadAllData();
+          },
+          () => {
+            // Quando usuário toca na notificação, abre QuickCheckModal instantâneo
+            setQuickCheckVisible(true);
+          },
+          latestConfig
+        );
+      } catch (err) {
+        console.warn('Erro ao registrar listeners de notificação:', err);
+      }
     }
 
     bootstrap();
@@ -244,78 +258,82 @@ export default function App() {
   // Se ainda não configurou pela primeira vez, exibe o Onboarding guiado
   if (!config.hasCompletedOnboarding) {
     return (
-      <SafeAreaView style={styles.safeArea}>
-        <StatusBar style="dark" />
-        <OnboardingScreen onComplete={handleCompleteOnboarding} />
-      </SafeAreaView>
+      <ErrorBoundary>
+        <SafeAreaView style={styles.safeArea}>
+          <StatusBar style="dark" />
+          <OnboardingScreen onComplete={handleCompleteOnboarding} />
+        </SafeAreaView>
+      </ErrorBoundary>
     );
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar style="dark" />
+    <ErrorBoundary>
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
 
-      {/* Topo Minimalista Global */}
-      <View style={styles.topHeader}>
-        <Text style={styles.headerBrand}>JAW</Text>
-        <View style={[styles.statusBadge, activeSession ? styles.badgeActive : styles.badgeIdle]}>
-          <View style={[styles.dot, activeSession ? styles.dotActive : styles.dotIdle]} />
-          <Text style={[styles.statusText, activeSession ? styles.statusTextActive : styles.statusTextIdle]}>
-            {activeSession ? `Sessão ativa • ${activeSession.intervalMinutes}m` : 'Em espera'}
-          </Text>
+        {/* Topo Minimalista Global */}
+        <View style={styles.topHeader}>
+          <Text style={styles.headerBrand}>JAW</Text>
+          <View style={[styles.statusBadge, activeSession ? styles.badgeActive : styles.badgeIdle]}>
+            <View style={[styles.dot, activeSession ? styles.dotActive : styles.dotIdle]} />
+            <Text style={[styles.statusText, activeSession ? styles.statusTextActive : styles.statusTextIdle]}>
+              {activeSession ? `Sessão ativa • ${activeSession.intervalMinutes}m` : 'Em espera'}
+            </Text>
+          </View>
         </View>
-      </View>
 
-      {/* Conteúdo Principal das Abas */}
-      <View style={styles.mainContent}>
-        {currentTab === 'dashboard' && (
-          <DashboardScreen
-            config={config}
-            activeSession={activeSession}
-            sessionLogs={sessionLogs}
-            nextNotificationAt={nextNotificationAt}
-            hasPermission={hasPermission}
-            onOpenSettings={openDeviceSettingsAsync}
-            onStartSession={handleStartSession}
-            onFinishSession={handleFinishSession}
-            onOpenQuickCheck={() => setQuickCheckVisible(true)}
-          />
-        )}
+        {/* Conteúdo Principal das Abas */}
+        <View style={styles.mainContent}>
+          {currentTab === 'dashboard' && (
+            <DashboardScreen
+              config={config}
+              activeSession={activeSession}
+              sessionLogs={sessionLogs}
+              nextNotificationAt={nextNotificationAt}
+              hasPermission={hasPermission}
+              onOpenSettings={openDeviceSettingsAsync}
+              onStartSession={handleStartSession}
+              onFinishSession={handleFinishSession}
+              onOpenQuickCheck={() => setQuickCheckVisible(true)}
+            />
+          )}
 
-        {currentTab === 'analytics' && (
-          <AnalyticsScreen
-            finishedSessions={finishedSessions}
-            hourlyMetrics={hourlyMetrics}
-            triggerMetrics={triggerMetrics}
-            todayPain={todayPain}
-            onSavePain={handleSavePain}
-          />
-        )}
+          {currentTab === 'analytics' && (
+            <AnalyticsScreen
+              finishedSessions={finishedSessions}
+              hourlyMetrics={hourlyMetrics}
+              triggerMetrics={triggerMetrics}
+              todayPain={todayPain}
+              onSavePain={handleSavePain}
+            />
+          )}
 
-        {currentTab === 'relief' && <ReliefScreen />}
+          {currentTab === 'relief' && <ReliefScreen />}
 
-        {currentTab === 'settings' && (
-          <SettingsScreen
-            config={config}
-            hasPermission={hasPermission}
-            onOpenDeviceSettings={openDeviceSettingsAsync}
-            onUpdateConfig={handleUpdateConfig}
-            onClearData={handleClearData}
-            onResetOnboarding={handleResetOnboarding}
-          />
-        )}
-      </View>
+          {currentTab === 'settings' && (
+            <SettingsScreen
+              config={config}
+              hasPermission={hasPermission}
+              onOpenDeviceSettings={openDeviceSettingsAsync}
+              onUpdateConfig={handleUpdateConfig}
+              onClearData={handleClearData}
+              onResetOnboarding={handleResetOnboarding}
+            />
+          )}
+        </View>
 
-      {/* Barra de Navegação Inferior Nativa */}
-      <BottomTabBar currentTab={currentTab} onSelectTab={setCurrentTab} />
+        {/* Barra de Navegação Inferior Nativa */}
+        <BottomTabBar currentTab={currentTab} onSelectTab={setCurrentTab} />
 
-      {/* Modal Instantâneo de Check-in (ao clicar no botão ou na notificação) */}
-      <QuickCheckModal
-        visible={quickCheckVisible}
-        onClose={() => setQuickCheckVisible(false)}
-        onSubmitVote={handleSubmitVote}
-      />
-    </SafeAreaView>
+        {/* Modal Instantâneo de Check-in (ao clicar no botão ou na notificação) */}
+        <QuickCheckModal
+          visible={quickCheckVisible}
+          onClose={() => setQuickCheckVisible(false)}
+          onSubmitVote={handleSubmitVote}
+        />
+      </SafeAreaView>
+    </ErrorBoundary>
   );
 }
 
